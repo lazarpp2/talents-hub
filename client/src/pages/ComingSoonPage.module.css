@@ -1,0 +1,16 @@
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+
+/* The reset removes the browser's default margins; these restore them. */
+.title {
+  margin: 0.67em 0;
+}
+
+.text {
+  margin: 1em 0;
+  color: var(--text-muted);
+}

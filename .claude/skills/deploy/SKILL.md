@@ -59,7 +59,8 @@ never while a CI run is in flight.
 ## Step 5 — Smoke test (unauthenticated only)
 
 `https://talants-hub.com` returns 200 and `/api/health` returns `{"data":{"ok":true},"error":null}`.
-Once there is auth, a protected route must return 401. Claude never logs in to production or reads or writes its data. Live feature checks are the
+An unauthenticated `POST` to `/api/auth/set-password` with no body must return 401.
+Claude never logs in to production or reads or writes its data. Live feature checks are the
 user's job.
 
 ## Step 6 — Report

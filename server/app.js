@@ -1,0 +1,34 @@
+import { fileURLToPath } from 'node:url'
+import express from 'express'
+import cookieParser from 'cookie-parser'
+import authRoutes from './routes/auth.routes.js'
+
+const distDir = fileURLToPath(new URL('../dist', import.meta.url))
+
+export const app = express()
+
+// nginx is the single proxy hop. Keep the literal 1: `true` would trust any
+// X-Forwarded-For chain a client sends.
+app.set('trust proxy', 1)
+
+app.use(express.json())
+app.use(cookieParser())
+
+// Public: the deploy curls this without auth.
+app.get('/api/health', (_req, res) => res.json({ data: { ok: true }, error: null }))
+
+app.use('/api/auth', authRoutes)
+
+app.use('/api', (_req, res) => res.status(404).json({ data: null, error: 'Not found' }))
+
+// Static and SPA fallback last, so they never shadow an /api route.
+app.use(express.static(distDir))
+app.use((_req, res) => res.sendFile('index.html', { root: distDir }))
+
+app.use((err, _req, res, _next) => {
+  if (err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ data: null, error: 'Bad request' })
+  }
+  console.error(err.stack)
+  res.status(500).json({ data: null, error: 'Internal server error' })
+})

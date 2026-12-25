@@ -1,15 +1,17 @@
 # Talents — Project Guide for Claude
 
-Live at `talants-hub.com`. For now it is a "coming soon" page: a dependency-free Node server
-(`server/index.js`, port 3002) serving `dist/`, built from `client/` by `npm run build`.
-The product and final stack are not defined yet.
+Live at `talants-hub.com`. Express 5, better-sqlite3 and JWT cookies in `server/`; React 18, Vite 6
+and CSS Modules in `client/`, built into `dist/` by `npm run build` and served on port 3002.
+`/` is a "coming soon" page, `/login` is admin sign-in (first login continues to `/set-password`),
+and `/app` is a placeholder. The wider product is not defined yet.
 
 ## Start here
 
 - **Planning a feature?** Use the `dev-prompt` skill. Type `/dev-prompt` to run the planning on Opus.
 - **Shipping?** Use the `deploy` skill. A push to `main` deploys to production.
-- Once there is real code, add a `talents-platform` skill: a short index plus one reference file per
-  area (schema, routes, env vars, storage, deploy), kept up to date in the same commit as changes.
+- **Changing code?** Load the `talents-platform` skill first, and update it in the same commit.
+- **Running code?** Use Node 22 (`/Users/lazarpetrov/.nvm/versions/node/v22.23.2/bin`). `npm test`
+  runs the server tests.
 
 ## Scope guard
 

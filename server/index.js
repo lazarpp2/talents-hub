@@ -1,15 +1,15 @@
-import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import 'dotenv/config'
+import { app } from './app.js'
+import { seedAdmin } from './services/users.service.js'
 
-const page = readFileSync(new URL('../dist/index.html', import.meta.url))
 const port = Number(process.env.PORT) || 3002
 
-createServer((req, res) => {
-  if (req.url.startsWith('/api/')) {
-    const ok = req.url === '/api/health'
-    res.writeHead(ok ? 200 : 404, { 'Content-Type': 'application/json' })
-    return res.end(JSON.stringify(ok ? { data: { ok: true }, error: null } : { data: null, error: 'Not found' }))
-  }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-  res.end(page)
-}).listen(port, '127.0.0.1', () => console.log(`Talents server running on port ${port}`))
+if (!process.env.JWT_SECRET) console.warn('JWT_SECRET is not set')
+
+seedAdmin()
+
+app.listen(port, '127.0.0.1', error => {
+  // Express 5 passes listen errors (port in use) to this callback.
+  if (error) throw error
+  console.log(`Talents server running on port ${port}`)
+})

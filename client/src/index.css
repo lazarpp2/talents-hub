@@ -1,0 +1,32 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:root {
+  --bg: #0d0f14;
+  --bg-card: #151922;
+  --border: #262c38;
+  --text: #f2f3f5;
+  --text-muted: #9aa0ab;
+  --accent: #6d8bff;
+  --red: #ff8080;
+  --red-soft: rgba(255, 128, 128, 0.12);
+  --radius: 10px;
+  --radius-sm: 6px;
+}
+
+body {
+  font-family: system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
