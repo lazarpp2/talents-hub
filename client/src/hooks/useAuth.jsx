@@ -1,27 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-
-const GENERIC_ERROR = 'Something went wrong. Please try again.'
+import { request, SESSION_EXPIRED } from '../lib/api.js'
 
 const AuthContext = createContext(null)
-
-// Every endpoint answers { data, error }. Returns data, or throws a message
-// that can be shown to the user.
-async function request(path, { method = 'GET', body } = {}) {
-  let payload
-  try {
-    const res = await fetch(path, {
-      method,
-      credentials: 'include',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    })
-    payload = await res.json()
-  } catch {
-    throw new Error(GENERIC_ERROR)
-  }
-  if (payload.error) throw new Error(payload.error)
-  return payload.data
-}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -32,6 +12,12 @@ export function AuthProvider({ children }) {
       .then(setUser)
       .catch(() => setUser(null))
       .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    const signOut = () => setUser(null)
+    window.addEventListener(SESSION_EXPIRED, signOut)
+    return () => window.removeEventListener(SESSION_EXPIRED, signOut)
   }, [])
 
   async function login(email, password) {

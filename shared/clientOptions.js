@@ -1,0 +1,15 @@
+export const DEAL_MODELS = [
+  { value: 'hybrid', label: 'Hybrid' },
+  { value: 'fix_fee', label: 'Fix Fee' },
+  { value: 'both', label: 'Both' },
+]
+export const CLIENT_TYPES = [
+  { value: 'pay_per_stream', label: 'Pay Per Stream' },
+  { value: 'monthly', label: 'Monthly' },
+]
+export const PAYMENT_TYPES = [
+  { value: 'bank', label: 'Bank' },
+  { value: 'crypto', label: 'Crypto' },
+]
+export const labelFor = (options, value) =>
+  options.find(option => option.value === value)?.label ?? value

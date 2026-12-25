@@ -7,12 +7,14 @@
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
 
 :root {
+  color-scheme: dark;
   --bg: #0d0f14;
   --bg-card: #151922;
   --border: #262c38;

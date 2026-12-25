@@ -25,6 +25,27 @@ export function getDb() {
         active        INTEGER NOT NULL DEFAULT 1,
         created_at    TEXT DEFAULT (datetime('now')),
         updated_at    TEXT DEFAULT (datetime('now'))
+      );
+
+      -- No CHECK constraints: migrations are additive only, so one could not be
+      -- widened when an option is added. Duplicate usernames are allowed.
+      CREATE TABLE IF NOT EXISTS clients (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        username         TEXT NOT NULL,
+        streamer         TEXT NOT NULL,
+        telegram_contact TEXT,
+        channel_url      TEXT NOT NULL,
+        instagram_url    TEXT,
+        discord_url      TEXT,
+        telegram_url     TEXT,
+        deal_model       TEXT NOT NULL,
+        type             TEXT NOT NULL,
+        crypto_brands    INTEGER NOT NULL,
+        payment_type     TEXT NOT NULL,
+        main_geo         TEXT NOT NULL,
+        other_geos       TEXT NOT NULL DEFAULT '[]',
+        created_at       TEXT DEFAULT (datetime('now')),
+        updated_at       TEXT DEFAULT (datetime('now'))
       )
     `)
   }

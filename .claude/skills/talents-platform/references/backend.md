@@ -6,8 +6,14 @@
 - `server/app.js`: the Express app (tests import it without listening).
 - `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use and creates the schema.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
-- `server/routes/auth.routes.js`: the `/api/auth` routes, tokens and cookies.
-- `server/test/auth.test.js`: run with `npm test`.
+- `server/middleware/auth.js`: `requireAuth` and `userFromToken`, which checks a token.
+- `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
+- `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
+- `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
+- `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
+- `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
+- `server/test/middleware.test.js`: `requireAuth`.
+- `server/test/clients.test.js`: the clients routes and their validation.
 
 ## Schema: `users`
 
@@ -27,6 +33,40 @@ existing database. A new column needs an additive migration.
 Never return a raw row. Use `toPublicUser(row)`, which gives `{ id, email, role, created_at }` (the
 "user" below) and `null` for no row.
 
+## Schema: `clients`
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `username` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Duplicates allowed |
+| `streamer` | `TEXT NOT NULL` | 1 to 100 characters, trimmed |
+| `telegram_contact` | `TEXT` | Optional, up to 100 characters |
+| `channel_url` | `TEXT NOT NULL` | Link (see the link rule) |
+| `instagram_url` | `TEXT` | Optional link |
+| `discord_url` | `TEXT` | Optional link |
+| `telegram_url` | `TEXT` | Optional link |
+| `deal_model` | `TEXT NOT NULL` | A `DEAL_MODELS` value |
+| `type` | `TEXT NOT NULL` | A `CLIENT_TYPES` value |
+| `crypto_brands` | `INTEGER NOT NULL` | `0` or `1`; a boolean in the API |
+| `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value |
+| `main_geo` | `TEXT NOT NULL` | A `COUNTRY_CODES` value |
+| `other_geos` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of codes; an array in the API. No duplicates, never `main_geo` |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Nothing updates clients yet |
+
+There are no `CHECK` constraints: migrations are additive only, so one could not be widened when an
+option is added. Options are enforced by `validateClient`.
+
+The API returns every column (the "client" below), through `toPublicClient(row)`. Empty optional
+fields are `null`.
+
+### Link rule
+
+Client links become clickable, so `validateClient` must never let `javascript:` or similar through.
+Each link is trimmed, at most 500 characters, and gets `https://` in front unless it already starts
+with `scheme://`. It must then parse with `new URL()`, use `http:` or `https:` and have a hostname
+containing a dot, with no username or password (so email addresses are rejected). `url.href` is stored. Any new link field must go through the same check.
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -38,6 +78,8 @@ Every API response is `{ data, error }`.
 | `POST /api/auth/set-password` `{ password }` | 200 `data:` user, session cookie set, setup cookie cleared | 401 no valid setup cookie (checked before the body); 400 under 10 characters, over 72 bytes, or equal to the setup code; 409 password already set; 429 |
 | `GET /api/auth/me` | 200 `data:` user, or `null` when there is no valid session (not an error) | |
 | `POST /api/auth/logout` | 200 `{ data: null, error: null }`, both cookies cleared | |
+| `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
+| `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
@@ -76,7 +118,20 @@ admin account.
 
 ## Adding a protected route
 
-There is no auth middleware yet. The first protected route should add one that accepts only purpose
-`session` tokens, so a setup token never grants access, and that rejects missing or inactive users.
-`userFromToken(req.cookies?.token, 'session')` in `auth.routes.js` already does this check; it is not
-exported.
+Put `requireAuth` from `server/middleware/auth.js` in front of the handler:
+
+```js
+import { requireAuth } from '../middleware/auth.js'
+
+router.get('/', requireAuth, (req, res) => res.json({ data: req.user, error: null }))
+```
+
+To protect a whole router, use `router.use(requireAuth)` before its routes.
+
+- It accepts only a `session` token in the `token` cookie, so a setup token never grants access.
+- A missing, expired or wrong-purpose token, or a missing or inactive user, gets 401
+  `{ data: null, error: 'Your session has expired. Sign in again.' }`.
+- On success it sets `req.user` to the public user (`toPublicUser`), so the password hash never
+  reaches a route.
+- It needs `cookie-parser` mounted before it.
+- It does not check `role`.

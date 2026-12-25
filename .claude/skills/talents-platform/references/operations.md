@@ -50,6 +50,25 @@ export PATH="/Users/lazarpetrov/.nvm/versions/node/v22.23.2/bin:$PATH"
 `.claude/launch.json` defines the `api` and `client` preview servers. `api` runs without `--watch`,
 so restart it after server changes.
 
+## Shared code
+
+`shared/` at the project root holds values that both `server/` (validation) and `client/` (forms,
+labels, filters) import, so they are defined once.
+
+| File | Exports |
+|---|---|
+| `shared/countries.js` | `COUNTRY_CODES`: the 249 ISO 3166-1 alpha-2 codes |
+| `shared/clientOptions.js` | `DEAL_MODELS`, `CLIENT_TYPES`, `PAYMENT_TYPES` (`{ value, label }` lists) and `labelFor(options, value)` |
+
+Two settings in `client/vite.config.js` go with this:
+
+- `server.fs.allow: ['.', '../shared']` lets the dev server read `shared/` without exposing `.env`
+  or `data/`.
+- `build.assetsInlineLimit` keeps the `flag-icons` flags as separate files. Inlined, they add about
+  360 kB to the CSS.
+
+`flag-icons` and `react-icons` are client dependencies.
+
 ## Shipping
 
 Use the [deploy skill](../../deploy/SKILL.md).
