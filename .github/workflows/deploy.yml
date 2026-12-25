@@ -1,0 +1,82 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time. cancel-in-progress stays false on purpose: cancelling
+# mid-deploy would leave the host with a pulled tree and a stale build.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Pull, build and restart on the VPS
+    runs-on: ubuntu-latest
+    steps:
+      # The key is stored base64-encoded as a single line. A multi-line PEM
+      # pasted into the secrets UI is easy to mangle, and drone-ssh reports the
+      # damage only as an opaque "ssh: no key found"; ssh-keygen -y here fails
+      # loudly, at this step, with the cause named.
+      - name: Restore the deploy key
+        env:
+          SSH_KEY_B64: ${{ secrets.SSH_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SSH_KEY_B64" || { echo "SSH_KEY_B64 is empty or unset"; exit 1; }
+          printf '%s' "$SSH_KEY_B64" | base64 -d > "$RUNNER_TEMP/deploy_key" || {
+            echo "SSH_KEY_B64 is not valid base64 — re-encode with: base64 -i <keyfile> | tr -d '\n'"
+            exit 1
+          }
+          # A key that decodes but does not parse is nearly always a truncated
+          # copy or one whose trailing newline was eaten; openssl reports that
+          # only as "error in libcrypto", which names nothing useful.
+          ssh-keygen -y -f "$RUNNER_TEMP/deploy_key" > "$RUNNER_TEMP/deploy_key.pub" || {
+            echo "the decoded bytes are not a usable private key"
+            echo "encode the whole file including its final newline, and use the PRIVATE half"
+            exit 1
+          }
+          # The fingerprint is public information. Printing it is what turns
+          # "Permission denied (publickey)" from a guess into a comparison
+          # against the host's authorized_keys.
+          echo "deploy key decoded and parsed"
+          ssh-keygen -lf "$RUNNER_TEMP/deploy_key.pub"
+
+      # A wrong SSH_HOST surfaces inside the ssh action only as
+      # "dial tcp ***:22: i/o timeout" after a 30s wait, with the address
+      # masked. Ten seconds here names the secret that is wrong instead.
+      - name: Check the host answers on port 22
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_HOST" || { echo "SSH_HOST is empty or unset"; exit 1; }
+          nc -z -w 10 "$SSH_HOST" 22 || {
+            echo "no answer on port 22 within 10s — check the SSH_HOST secret"
+            echo "it must be the bare host or IP: no scheme, no port, no user@, no trailing space"
+            exit 1
+          }
+          echo "SSH_HOST answers on port 22"
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: talents
+          key_path: ${{ runner.temp }}/deploy_key
+          port: 22
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /opt/talents/app
+            git pull --ff-only origin main
+            npm ci --omit=dev
+            npm run build
+            test -f /opt/talents/app/dist/index.html
+            sudo /usr/bin/systemctl restart talents
+            sleep 3
+            systemctl is-active talents
+            curl -sf -o /dev/null http://127.0.0.1:3002/api/health
