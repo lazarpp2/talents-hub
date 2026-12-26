@@ -19,7 +19,7 @@
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
-- `server/routes/affPlatforms.routes.js`: the `/api/aff-platforms` routes, all behind `requireAuth` and `requireAdmin`.
+- `server/routes/affPlatforms.routes.js`: the `/api/aff-platforms` routes, all behind `requireAuth`, and `POST` also behind `requireAdmin`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
@@ -170,7 +170,9 @@ a `NOT NULL` could not be relaxed later.
 
 `toPublicAffPlatform(row)` gives every column, and `null` for no row.
 
-`brands.aff_platform` is separate free text, not linked to this table.
+`brands.aff_platform` holds a platform's name, chosen in the brand form from this table. It is stored
+as plain text, not as a foreign key, and `validateBrand` does not check it against this table, so
+older brands can hold other names.
 
 ## Routes
 
@@ -200,7 +202,7 @@ Every API response is `{ data, error }`.
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
 | `DELETE /api/managers/:id` | 200 `data: { id }`, with `id` a number. Permanent. Managers only | 401; 403; 404 `Manager not found` |
-| `GET /api/aff-platforms` | 200 `data:` every Aff Platform, newest first | 401; 403 |
+| `GET /api/aff-platforms` | 200 `data:` every Aff Platform, newest first | 401 |
 | `POST /api/aff-platforms` `{ name, api_docs_url }` | 201 `data:` the new Aff Platform | 401; 403; 400 with the message for the first invalid field |
 | any other `/api/*` | | 404 `Not found` |
 
@@ -210,8 +212,8 @@ Every API response is `{ data, error }`.
   wrong password or wrong setup code.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found` or `Manager not found`.
-- 403 is `Only an admin can do this.`. Only `/api/managers` and `/api/aff-platforms` are limited to
-  the admin: managers may use clients, brands and deals.
+- 403 is `Only an admin can do this.`. Only `/api/managers` and `POST /api/aff-platforms` are limited to
+  the admin: managers may use clients, brands and deals, and may list the Aff Platforms.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands and no `PUT` route for deals.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).

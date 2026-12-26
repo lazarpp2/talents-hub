@@ -30,6 +30,8 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
   // null until the details are loaded. The list item has no API token, so a form
   // built from it would erase the saved one.
   const [form, setForm] = useState(() => (brand ? null : EMPTY_FORM))
+  // The names to choose from; null until loaded.
+  const [platformNames, setPlatformNames] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [showToken, setShowToken] = useState(false)
@@ -45,12 +47,20 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
   }, [])
 
   useEffect(() => {
-    if (!brandId) return
     let ignore = false
     setLoadError('')
-    request(`/api/brands/${brandId}`)
-      .then(details => {
-        if (!ignore) setForm(toForm(details))
+    Promise.all([
+      request('/api/aff-platforms'),
+      brandId ? request(`/api/brands/${brandId}`) : null,
+    ])
+      .then(([platforms, details]) => {
+        if (ignore) return
+        const names = new Set(platforms.map(platform => platform.name))
+        // A name typed before this was a list may not be in it. Without its
+        // option, saving the brand would erase it.
+        if (details?.aff_platform) names.add(details.aff_platform)
+        setPlatformNames([...names].sort((a, b) => a.localeCompare(b)))
+        if (details) setForm(toForm(details))
       })
       .catch(err => {
         if (!ignore) setLoadError(err.message)
@@ -133,7 +143,7 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
   return (
     <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="brand-form-title" onClose={onClose}>
       <h2 id="brand-form-title" className={styles.title}>{title}</h2>
-      {form === null ? (
+      {form === null || platformNames === null ? (
         <div className={styles.actions}>
           {loadError ? (
             <>
@@ -143,7 +153,7 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
               </button>
             </>
           ) : (
-            <p className={styles.loading}>Loading brand…</p>
+            <p className={styles.loading}>Loading…</p>
           )}
           <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
         </div>
@@ -152,7 +162,20 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
           {textField('brand', 'Brand', { required: true, maxLength: 100, autoFocus: true })}
           {/* type="text", not "url": the browser would reject links typed without https://. */}
           {textField('base_url', 'Base URL', { inputMode: 'url', required: true, maxLength: 500 })}
-          {textField('aff_platform', 'Aff Platform', { maxLength: 100 })}
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="brand-aff_platform">Aff Platform</label>
+            <select
+              id="brand-aff_platform"
+              className={styles.input}
+              value={form.aff_platform}
+              onChange={e => set('aff_platform', e.target.value)}
+            >
+              <option value="">None</option>
+              {platformNames.map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </div>
           {tokenField()}
           <div className={`${styles.field} ${styles.wide}`}>
             <label className={styles.label} htmlFor="brand-main_geos">Main GEOs *</label>

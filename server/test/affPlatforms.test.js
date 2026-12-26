@@ -56,17 +56,28 @@ const rows = () => getDb().prepare('SELECT * FROM aff_platforms ORDER BY id').al
 
 const good = { name: 'Affilka', api_docs_url: 'https://docs.example.com/api' }
 
-test('GET and POST return 401 without a cookie and 403 for a manager', async () => {
+test('GET and POST return 401 without a cookie', async () => {
   const before = rows()
   for (const [method, body] of [['GET'], ['POST', good]]) {
-    const anonymous = await call(method, '', { body, userId: null })
-    assert.equal(anonymous.status, 401, method)
-    assert.equal(anonymous.body.data, null)
-
-    const forbidden = await call(method, '', { body, userId: managerId })
-    assert.equal(forbidden.status, 403, method)
-    assert.deepEqual(forbidden.body, { data: null, error: 'Only an admin can do this.' })
+    const res = await call(method, '', { body, userId: null })
+    assert.equal(res.status, 401, method)
+    assert.equal(res.body.data, null)
   }
+  assert.deepEqual(rows(), before)
+})
+
+test('a manager can list the platforms but not add one', async () => {
+  const created = await call('POST', '', { body: good })
+  assert.equal(created.status, 201)
+
+  const list = await call('GET', '', { userId: managerId })
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.body, { data: [created.body.data], error: null })
+
+  const before = rows()
+  const forbidden = await call('POST', '', { body: good, userId: managerId })
+  assert.equal(forbidden.status, 403)
+  assert.deepEqual(forbidden.body, { data: null, error: 'Only an admin can do this.' })
   assert.deepEqual(rows(), before)
 })
 

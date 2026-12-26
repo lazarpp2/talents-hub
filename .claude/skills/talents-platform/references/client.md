@@ -93,11 +93,13 @@ reset; a saved one is replaced in place. If no brand then has the filtered GEO, 
 |---|---|
 | `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs, payment type and Telegram. The eye button calls `onView(brand)` |
 | `components/BrandFilters.jsx` | `{ brands, filters, onChange }`: Search, Main GEO (those in use), Payment Type, Clear filters. Exports `EMPTY_FILTERS` |
-| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing |
+| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing. Loads `GET /api/aff-platforms` for the Aff Platform select |
 
 The details dialog first loads `GET /api/brands/:id`, because the list has no `api_token`. The form
 is not shown until that succeeds: `PUT` replaces the whole brand, so saving a form built from the
-list item would erase the token.
+list item would erase the token. When adding too, the form is not shown until the Aff Platforms have
+loaded. The Aff Platform select lists their names, sorted and without duplicates, plus "None". A
+saved name that is not in the list is added as an option, so that saving does not erase it.
 
 ## Deals page
 
