@@ -12,6 +12,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
 | `/app/clients` | `ClientsPage.jsx` | Clients table with filters |
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
+| `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
 | `*` | | Redirects to `/` |
 
 `ProtectedRoute` (in `App.jsx`) renders nothing while loading and redirects to `/login` without a
@@ -24,6 +25,10 @@ user. It only guards the UI; the server must protect the data.
 the signed-in email and sign out. The page renders in its `<main>` through `<Outlet />`, with the
 padding already applied. A new signed-in page needs a nested route and a `NavLink`.
 
+"Deals" sits directly under "Brands", indented with `.subLink` (no indent at 720px and narrower).
+The Brands link has `end`, because `/app/brands/deals` is nested under `/app/brands` and both links
+would otherwise be highlighted.
+
 ## Clients page
 
 `ClientsPage` loads `GET /api/clients` once on mount and owns `clients` (`null` until loaded),
@@ -32,15 +37,17 @@ sent to the server. Its header row has the title and visible count on the left, 
 "Add client" on the right once the clients have loaded. A created client is put first in `clients`
 and the filters are reset so it shows; the list is not loaded again. An edited client is replaced in
 place and a deleted one removed, keeping the order and filters. If no client then has the filtered
-country as its main GEO, the Country filter is reset to "All", as its option is gone.
+country as its main GEO, the Country filter is reset to "All", as its option is gone. Creating a deal
+goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 | File | What it does |
 |---|---|
-| `components/ClientsTable.jsx` | `{ clients, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. Each row has edit and delete icon buttons. "New Deal" is disabled (coming soon) |
+| `components/ClientsTable.jsx` | `{ clients, onNewDeal, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. Each row has a "New Deal" button and edit and delete icon buttons |
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
-| `components/ConfirmDeleteDialog.jsx` | `{ client, onClose, onDeleted }`: confirms `DELETE /api/clients/:id`, then `onDeleted(id)`. Cancel is focused first. Mounted only while open |
+| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients and deals. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
+| `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: two steps, "Deal Terms" and "API Setup", in one form, then `POST /api/deals`. Loads `GET /api/brands` for the brand select; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
 
@@ -49,7 +56,8 @@ country as its main GEO, the Country filter is reset to "All", as its option is 
 
 ### Dialogs
 
-`ClientFormDialog`, `BrandFormDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
+`ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog` and
+`ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
 `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
@@ -76,6 +84,19 @@ reset; a saved one is replaced in place. If no brand then has the filtered GEO, 
 The details dialog first loads `GET /api/brands/:id`, because the list has no `api_token`. The form
 is not shown until that succeeds: `PUT` replaces the whole brand, so saving a form built from the
 list item would erase the token.
+
+## Deals page
+
+`DealsPage` loads `GET /api/deals` once on mount and owns `deals` (`null` until loaded), `viewing`,
+`deleting` and `error`. The list is shown newest first, as the server returns it, with no filters. When it is
+empty, the page links to the Clients page. A deleted deal is removed from `deals`.
+
+| File | What it does |
+|---|---|
+| `components/DealsTable.jsx` | `{ deals, onView, onDelete }`: username, streamer, main GEO, brand, CPA, RS%, fix fee and committed streams. `null` shows as a dash, `0` as `0`; amounts have no currency symbol. The eye button calls `onView(deal)`, the trash button `onDelete(deal)` |
+| `components/DealDetailsDialog.jsx` | `{ deal, onClose }`: the whole deal, read-only, as "Deal Terms" and "API Setup". Loads `GET /api/deals/:id`, because the list has no `api_token`; the token is masked until shown. Deals cannot be edited. Keyed by deal id |
+| `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the table and the dialog. Each returns `null` for `null` |
+| `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
 
 ## Auth context (`hooks/useAuth.jsx`)
 

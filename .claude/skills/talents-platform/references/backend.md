@@ -10,14 +10,18 @@
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
 - `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
-- `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients and brands.
+- `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients, brands and deals.
+- `server/services/text.js`: `optionalText`, the check for optional text on brands and deals.
 - `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
 - `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
+- `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `clientHasDeals` and `validateDeal`.
+- `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes and their validation.
+- `server/test/deals.test.js`: the deals routes, their validation and the client delete guard.
 
 ## Schema: `users`
 
@@ -66,8 +70,8 @@ fields are `null`.
 
 ### Link rule
 
-Client links and a brand's `base_url` become clickable, so `validateClient` and `validateBrand` must
-never let `javascript:` or similar through. The check is `normalizeLink` in `server/services/links.js`.
+Client links, a brand's `base_url` and a deal's `base_url` become clickable, so `validateClient`,
+`validateBrand` and `validateDeal` must never let `javascript:` or similar through. The check is `normalizeLink` in `server/services/links.js`.
 Each link is trimmed, at most 500 characters (both as typed and as stored), and gets `https://` in front unless it already starts
 with `scheme://`. It must then parse with `new URL()`, use `http:` or `https:` and have a hostname
 containing a dot, with no username or password (so email addresses are rejected). `url.href` is stored. Any new link field must go through the same check.
@@ -94,6 +98,37 @@ There are no `CHECK` or `UNIQUE` constraints. Options are enforced by `validateB
 `getBrandWithToken(id)` returns `api_token` (a string or `null`). Never log the token or put it in an
 error. Empty optional fields are `null`.
 
+## Schema: `deals`
+
+A deal links one client to one brand.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `client_id` | `INTEGER NOT NULL REFERENCES clients(id)` | An existing client |
+| `brand_id` | `INTEGER NOT NULL REFERENCES brands(id)` | An existing brand |
+| `cpa` | `REAL` | Optional, 0 to 1000000000, at most 2 decimals |
+| `rs_percent` | `INTEGER` | Optional, 0 to 100 |
+| `fix_fee` | `REAL` | Optional, same limits as `cpa` |
+| `streams_committed` | `INTEGER` | Optional, 0 to 1000000 |
+| `description` | `TEXT` | "KPI / Description". Optional, up to 255 characters |
+| `base_url` | `TEXT` | Optional link (see the link rule). Separate from the brand's |
+| `api_token` | `TEXT` | Optional, up to 2000 characters. A third-party credential, stored as plain text. Separate from the brand's |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
+
+There are no `CHECK` or `UNIQUE` constraints. The limits are enforced by `validateDeal`, which takes
+only JSON numbers in the numeric fields. An empty field is `null`; `0` is kept.
+
+`toPublicDeal(row)` never gives `api_token`, and gives `null` for no row. Only `getDealWithToken(id)`
+returns it (a string or `null`). Never log the token or put it in an error.
+
+A deal also has `username`, `streamer` and `main_geo` from its client and `brand`, the brand's name.
+They are read through a `JOIN`, not stored, so a rename shows on the client's or brand's deals.
+
+Foreign keys are enforced (better-sqlite3 turns `PRAGMA foreign_keys` on), and there is no
+`ON DELETE` clause: a client or brand that has deals cannot be deleted.
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -108,19 +143,25 @@ Every API response is `{ data, error }`.
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
 | `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
 | `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | 401; 400 as for `POST`, checked before the id is looked up; 404 `Client not found` |
-| `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo | 401; 404 `Client not found` |
+| `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo | 401; 404 `Client not found`; 409 `This client has deals. Delete them first.` |
 | `GET /api/brands` | 200 `data:` every brand, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/brands/:id` | 200 `data:` the brand with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Brand not found` |
 | `POST /api/brands` brand fields | 201 `data:` the new brand, without `api_token` | 401; 400 with the message for the first invalid field |
 | `PUT /api/brands/:id` brand fields | 200 `data:` the updated brand, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Brand not found` |
+| `GET /api/deals` | 200 `data:` every deal, newest first, without `api_token`. No query parameters | 401 |
+| `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
+| `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
+| `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
   The 429 body is `{ data: null, error }`. `app.set('trust proxy', 1)` assumes one proxy (nginx).
 - Every login failure past input validation returns the same 401: unknown email, inactive account,
   wrong password or wrong setup code.
-- An `:id` that is not all digits gets the same 404 `Client not found` or `Brand not found`.
-- Only `GET /api/brands/:id` returns `api_token`. There is no `DELETE` route for brands.
+- An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found` or
+  `Deal not found`.
+- Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
+  for brands and no `PUT` route for deals.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
 - Non-API requests get static files from `dist/`, then `index.html` (SPA fallback).
 

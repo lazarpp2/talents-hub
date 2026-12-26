@@ -1,0 +1,279 @@
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { FaEye, FaEyeSlash } from 'react-icons/fa6'
+import { Link } from 'react-router-dom'
+import { request } from '../lib/api.js'
+import styles from './NewDealDialog.module.css'
+
+const EMPTY_FORM = {
+  brand_id: '',
+  cpa: '',
+  rs_percent: '',
+  fix_fee: '',
+  streams_committed: '',
+  description: '',
+  base_url: '',
+  api_token: '',
+}
+
+const STEPS = ['Deal Terms', 'API Setup']
+
+// The API takes numbers, with null for one left empty.
+const toNumber = value => (value === '' ? null : Number(value))
+
+// Creates a deal for the client in two steps. The parent mounts this only while it is open.
+export default function NewDealDialog({ client, onClose, onCreated }) {
+  const dialogRef = useRef(null)
+  // null until the brands are loaded.
+  const [brands, setBrands] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [step, setStep] = useState(1)
+  const [form, setForm] = useState(EMPTY_FORM)
+  const [showToken, setShowToken] = useState(false)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+
+  // No close() in a cleanup: StrictMode runs effects twice, and the close event
+  // from the first cleanup would call onClose and shut the dialog at once.
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog.open) dialog.showModal()
+  }, [])
+
+  useEffect(() => {
+    let ignore = false
+    setLoadError('')
+    request('/api/brands')
+      .then(list => {
+        if (!ignore) setBrands([...list].sort((a, b) => a.brand.localeCompare(b.brand)))
+      })
+      .catch(err => {
+        if (!ignore) setLoadError(err.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [attempt])
+
+  const set = (key, value) => setForm(current => ({ ...current, [key]: value }))
+
+  function back() {
+    setError('')
+    setStep(1)
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (step === 1) {
+      setStep(2)
+      return
+    }
+    setError('')
+    setPending(true)
+    try {
+      await request('/api/deals', {
+        method: 'POST',
+        body: {
+          client_id: client.id,
+          brand_id: Number(form.brand_id),
+          cpa: toNumber(form.cpa),
+          rs_percent: toNumber(form.rs_percent),
+          fix_fee: toNumber(form.fix_fee),
+          streams_committed: toNumber(form.streams_committed),
+          description: form.description,
+          base_url: form.base_url,
+          api_token: form.api_token,
+        },
+      })
+      // The ref is empty once the dialog is cancelled, which must not move the user.
+      if (dialogRef.current) onCreated()
+    } catch (err) {
+      setError(err.message)
+      setPending(false)
+    }
+  }
+
+  function inputField(key, label, props) {
+    return (
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={`deal-${key}`}>{label}</label>
+        <input
+          id={`deal-${key}`}
+          className={styles.input}
+          value={form[key]}
+          onChange={e => set(key, e.target.value)}
+          {...props}
+        />
+      </div>
+    )
+  }
+
+  function numberField(key, label, max, step) {
+    return inputField(key, label, { type: 'number', min: 0, max, step })
+  }
+
+  function tokenField() {
+    const toggleLabel = showToken ? 'Hide API token' : 'Show API token'
+    return (
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor="deal-api_token">API Token</label>
+        <div className={styles.tokenRow}>
+          <input
+            id="deal-api_token"
+            className={styles.input}
+            type={showToken ? 'text' : 'password'}
+            value={form.api_token}
+            onChange={e => set('api_token', e.target.value)}
+            autoComplete="new-password"
+            spellCheck={false}
+            maxLength={2000}
+          />
+          <button
+            className={styles.iconButton}
+            type="button"
+            onClick={() => setShowToken(shown => !shown)}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+          >
+            {showToken ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  function termsFields() {
+    return (
+      <>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="deal-brand_id">Brand *</label>
+          <select
+            id="deal-brand_id"
+            className={styles.input}
+            value={form.brand_id}
+            onChange={e => set('brand_id', e.target.value)}
+            required
+            autoFocus
+          >
+            <option value="" disabled>Select…</option>
+            {brands.map(brand => (
+              <option key={brand.id} value={brand.id}>{brand.brand}</option>
+            ))}
+          </select>
+        </div>
+        {numberField('cpa', 'CPA', 1000000000, 0.01)}
+        {numberField('rs_percent', 'RS%', 100, 1)}
+        {numberField('fix_fee', 'Fix Fee', 1000000000, 0.01)}
+        {numberField('streams_committed', 'Streams Committed', 1000000, 1)}
+        <div className={`${styles.field} ${styles.wide}`}>
+          <label className={styles.label} htmlFor="deal-description">KPI / Description</label>
+          <textarea
+            id="deal-description"
+            className={`${styles.input} ${styles.textarea}`}
+            rows={3}
+            maxLength={255}
+            value={form.description}
+            onChange={e => set('description', e.target.value)}
+          />
+          <span className={styles.counter}>{form.description.length}/255</span>
+        </div>
+      </>
+    )
+  }
+
+  function apiFields() {
+    return (
+      <>
+        {/* type="text", not "url": the browser would reject links typed without https://. */}
+        {inputField('base_url', 'Base URL', {
+          type: 'text',
+          inputMode: 'url',
+          maxLength: 500,
+          autoFocus: true,
+        })}
+        {tokenField()}
+      </>
+    )
+  }
+
+  function renderContent() {
+    if (brands === null) {
+      return (
+        <div className={styles.actions}>
+          {loadError ? (
+            <>
+              <p className={styles.error} role="alert">{loadError}</p>
+              <button className={styles.button} type="button" onClick={() => setAttempt(count => count + 1)}>
+                Try again
+              </button>
+            </>
+          ) : (
+            <p className={styles.loading}>Loading brands…</p>
+          )}
+          <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
+        </div>
+      )
+    }
+    if (brands.length === 0) {
+      return (
+        <div className={styles.actions}>
+          <p className={styles.loading}>Add a brand first.</p>
+          <Link className={styles.link} to="/app/brands">Go to Brands</Link>
+          <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
+        </div>
+      )
+    }
+    return (
+      <>
+        <ol className={styles.steps}>
+          {STEPS.map((name, index) => (
+            <li
+              key={name}
+              className={step === index + 1 ? styles.currentStep : undefined}
+              aria-current={step === index + 1 ? 'step' : undefined}
+            >
+              {index + 1}. {name}
+            </li>
+          ))}
+        </ol>
+        <form className={styles.form} onSubmit={handleSubmit} autoComplete="off">
+          {/* Keyed so each step mounts its own fields and autoFocus applies. */}
+          <Fragment key={step}>{step === 1 ? termsFields() : apiFields()}</Fragment>
+          <div className={`${styles.actions} ${styles.wide}`}>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
+            {step === 1 ? (
+              <button key="next" className={styles.primary} type="submit">Next</button>
+            ) : (
+              <>
+                <button className={styles.button} type="button" onClick={back} disabled={pending}>
+                  Back
+                </button>
+                <button
+                  key="create"
+                  className={styles.primary}
+                  type="submit"
+                  disabled={pending}
+                  // The second click of a double click on Next lands here.
+                  onClick={e => {
+                    if (e.detail > 1) e.preventDefault()
+                  }}
+                >
+                  {pending ? 'Creating…' : 'Create deal'}
+                </button>
+              </>
+            )}
+          </div>
+        </form>
+      </>
+    )
+  }
+
+  return (
+    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="new-deal-title" onClose={onClose}>
+      <h2 id="new-deal-title" className={styles.title}>New Deal</h2>
+      <p className={styles.subtitle}>{client.username} ({client.streamer})</p>
+      {renderContent()}
+    </dialog>
+  )
+}

@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser'
 import authRoutes from './routes/auth.routes.js'
 import clientsRoutes from './routes/clients.routes.js'
 import brandsRoutes from './routes/brands.routes.js'
+import dealsRoutes from './routes/deals.routes.js'
 
 const distDir = fileURLToPath(new URL('../dist', import.meta.url))
 
@@ -22,6 +23,7 @@ app.get('/api/health', (_req, res) => res.json({ data: { ok: true }, error: null
 app.use('/api/auth', authRoutes)
 app.use('/api/clients', clientsRoutes)
 app.use('/api/brands', brandsRoutes)
+app.use('/api/deals', dealsRoutes)
 
 app.use('/api', (_req, res) => res.status(404).json({ data: null, error: 'Not found' }))
 

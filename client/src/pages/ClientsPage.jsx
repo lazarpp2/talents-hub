@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import ClientFilters, { EMPTY_FILTERS } from '../components/ClientFilters.jsx'
 import ClientFormDialog from '../components/ClientFormDialog.jsx'
 import ClientsTable from '../components/ClientsTable.jsx'
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
+import NewDealDialog from '../components/NewDealDialog.jsx'
 import { request } from '../lib/api.js'
 import styles from './ClientsPage.module.css'
 
@@ -25,6 +27,9 @@ export default function ClientsPage() {
   const addCount = useRef(0)
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  // The client a deal is being created for, or null.
+  const [dealClient, setDealClient] = useState(null)
+  const navigate = useNavigate()
 
   const load = useCallback(async () => {
     setError('')
@@ -83,7 +88,14 @@ export default function ClientsPage() {
         <ClientFilters clients={clients} filters={filters} onChange={setFilters} />
         {visible.length === 0
           ? <p className={styles.muted}>No clients match these filters.</p>
-          : <ClientsTable clients={visible} onEdit={setEditing} onDelete={setDeleting} />}
+          : (
+            <ClientsTable
+              clients={visible}
+              onNewDeal={setDealClient}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+            />
+          )}
       </>
     )
   }
@@ -119,13 +131,24 @@ export default function ClientsPage() {
           onSaved={handleSaved}
         />
       )}
+      {dealClient && (
+        <NewDealDialog
+          key={dealClient.id}
+          client={dealClient}
+          onClose={() => setDealClient(null)}
+          onCreated={() => navigate('/app/brands/deals')}
+        />
+      )}
       {deleting && (
         <ConfirmDeleteDialog
           key={deleting.id}
-          client={deleting}
+          title="Delete client"
+          path={`/api/clients/${deleting.id}`}
           onClose={() => setDeleting(null)}
-          onDeleted={handleDeleted}
-        />
+          onDeleted={() => handleDeleted(deleting.id)}
+        >
+          Delete {deleting.username} ({deleting.streamer})? This cannot be undone.
+        </ConfirmDeleteDialog>
       )}
     </div>
   )

@@ -5,6 +5,7 @@ import BrandsPage from './pages/BrandsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
+import DealsPage from './pages/DealsPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
 
@@ -27,6 +28,7 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsPage />} />
             <Route path="brands" element={<BrandsPage />} />
+            <Route path="brands/deals" element={<DealsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

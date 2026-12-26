@@ -32,7 +32,7 @@ function Socials({ client }) {
   )
 }
 
-export default function ClientsTable({ clients, onEdit, onDelete }) {
+export default function ClientsTable({ clients, onNewDeal, onEdit, onDelete }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -66,7 +66,14 @@ export default function ClientsTable({ clients, onEdit, onDelete }) {
               <td><Socials client={client} /></td>
               <td>
                 <div className={styles.actions}>
-                  <button className={styles.button} type="button" disabled title="Coming soon">New Deal</button>
+                  <button
+                    className={styles.button}
+                    type="button"
+                    onClick={() => onNewDeal(client)}
+                    aria-label={`New Deal for ${client.username}`}
+                  >
+                    New Deal
+                  </button>
                   <button
                     className={styles.iconButton}
                     type="button"

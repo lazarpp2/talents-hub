@@ -30,7 +30,10 @@ export default function AppLayout() {
         <nav className={styles.nav} aria-label="Main">
           <NavLink to="/app" end className={linkClass}>Dashboard</NavLink>
           <NavLink to="/app/clients" className={linkClass}>Clients</NavLink>
-          <NavLink to="/app/brands" className={linkClass}>Brands</NavLink>
+          <NavLink to="/app/brands" end className={linkClass}>Brands</NavLink>
+          <NavLink to="/app/brands/deals" className={state => `${linkClass(state)} ${styles.subLink}`}>
+            Deals
+          </NavLink>
         </nav>
         <div className={styles.account}>
           <p className={styles.email}>{user.email}</p>

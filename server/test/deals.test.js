@@ -1,0 +1,269 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import jwt from 'jsonwebtoken'
+
+// Set before the app is imported, so nothing reads the real database or secrets.
+const tmpDir = mkdtempSync(path.join(tmpdir(), 'talents-deals-'))
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  DB_PATH: path.join(tmpDir, 'test.db'),
+  JWT_SECRET: 'test-secret',
+})
+
+const { app } = await import('../app.js')
+const { getDb } = await import('../db/database.js')
+const { createClient, updateClient, validateClient } = await import('../services/clients.service.js')
+const { createBrand, updateBrand, validateBrand } = await import('../services/brands.service.js')
+
+const CLIENT = {
+  username: 'ninja',
+  streamer: 'Tyler',
+  channel_url: 'https://twitch.tv/ninja',
+  deal_model: 'hybrid',
+  type: 'monthly',
+  crypto_brands: false,
+  payment_type: 'bank',
+  main_geo: 'US',
+}
+
+const BRAND = {
+  brand: 'Acme',
+  base_url: 'https://acme.example.com/',
+  main_geos: ['US'],
+  payment_type: 'bank',
+}
+
+const OPTIONAL = [
+  'cpa',
+  'rs_percent',
+  'fix_fee',
+  'streams_committed',
+  'description',
+  'base_url',
+  'api_token',
+]
+
+let server
+let origin
+let cookie
+let REQUIRED
+let FULL
+
+before(async () => {
+  const { lastInsertRowid } = getDb()
+    .prepare('INSERT INTO users (email) VALUES (?)')
+    .run('admin@example.com')
+  const token = jwt.sign({ userId: lastInsertRowid, purpose: 'session' }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+  })
+  cookie = `token=${token}`
+  REQUIRED = {
+    client_id: createClient(validateClient(CLIENT).value).id,
+    brand_id: createBrand(validateBrand(BRAND).value).id,
+  }
+  FULL = {
+    ...REQUIRED,
+    cpa: 150.25,
+    rs_percent: 40,
+    fix_fee: 1000,
+    streams_committed: 12,
+    description: 'Two streams a week',
+    base_url: 'https://deal.example.com/',
+    api_token: 'test-token',
+  }
+  await new Promise((resolve, reject) => {
+    server = app.listen(0, '127.0.0.1', error => (error ? reject(error) : resolve()))
+  })
+  origin = `http://127.0.0.1:${server.address().port}`
+})
+
+after(() => {
+  server.closeAllConnections()
+  server.close()
+  getDb().close()
+  rmSync(tmpDir, { recursive: true, force: true })
+})
+
+async function call(method, { body, auth = true, id, resource = 'deals' } = {}) {
+  const headers = {}
+  if (body) headers['content-type'] = 'application/json'
+  if (auth) headers.cookie = cookie
+  const base = `${origin}/api/${resource}`
+  const url = id === undefined ? base : `${base}/${id}`
+  const res = await fetch(url, { method, headers, body: body && JSON.stringify(body) })
+  return { status: res.status, headers: res.headers, body: await res.json() }
+}
+
+const create = overrides => call('POST', { body: { ...REQUIRED, ...overrides } })
+
+async function assertRejected(overrides, error) {
+  const before = allRows()
+  const res = await create(overrides)
+  assert.equal(res.status, 400, JSON.stringify(overrides))
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(allRows(), before)
+}
+
+const allRows = () => getDb().prepare('SELECT * FROM deals ORDER BY id').all()
+
+const NOT_FOUND = { data: null, error: 'Deal not found' }
+
+test('every route without a cookie returns 401 and changes nothing', async () => {
+  const { data } = (await create({ api_token: 'test-token' })).body
+  const before = allRows()
+  for (const res of [
+    await call('GET', { auth: false }),
+    await call('GET', { id: data.id, auth: false }),
+    await call('POST', { body: REQUIRED, auth: false }),
+    await call('DELETE', { id: data.id, auth: false }),
+  ]) {
+    assert.equal(res.status, 401)
+    assert.equal(res.body.data, null)
+  }
+  assert.deepEqual(allRows(), before)
+  getDb().prepare('DELETE FROM deals').run()
+})
+
+test('GET with no deals returns an empty list', async () => {
+  const res = await call('GET')
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: [], error: null })
+})
+
+test('a full POST returns every field except api_token, which only GET /:id gives', async () => {
+  const res = await call('POST', { body: FULL })
+  assert.equal(res.status, 201)
+  assert.equal(res.body.error, null)
+
+  const { id, created_at, updated_at, ...fields } = res.body.data
+  const { api_token, ...expected } = FULL
+  assert.deepEqual(fields, {
+    ...expected,
+    username: CLIENT.username,
+    streamer: CLIENT.streamer,
+    main_geo: CLIENT.main_geo,
+    brand: BRAND.brand,
+  })
+  assert.ok(id && created_at && updated_at)
+
+  const list = await call('GET')
+  assert.deepEqual(list.body.data, [res.body.data])
+  assert.ok(!('api_token' in list.body.data[0]))
+
+  const one = await call('GET', { id })
+  assert.equal(one.status, 200)
+  assert.equal(one.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(one.body, { data: { ...res.body.data, api_token }, error: null })
+})
+
+test('only client_id and brand_id gives null optionals', async () => {
+  const { status, body } = await create()
+  assert.equal(status, 201)
+  const { data } = (await call('GET', { id: body.data.id })).body
+  for (const key of OPTIONAL) assert.equal(data[key], null, key)
+})
+
+test('0 is stored as 0, not null', async () => {
+  const zeros = { cpa: 0, rs_percent: 0, fix_fee: 0, streams_committed: 0 }
+  const { status, body } = await create(zeros)
+  assert.equal(status, 201)
+  const { data } = (await call('GET', { id: body.data.id })).body
+  for (const key of Object.keys(zeros)) assert.equal(data[key], 0, key)
+})
+
+test('a newer deal is listed first', async () => {
+  const res = await create({ description: 'newest' })
+  const list = await call('GET')
+  assert.deepEqual(list.body.data[0], res.body.data)
+  const ids = list.body.data.map(deal => deal.id)
+  assert.deepEqual(ids, [...ids].sort((a, b) => b - a))
+})
+
+test('a missing, non-integer or unknown client_id or brand_id is rejected', async () => {
+  for (const [key, missing, unknown] of [
+    ['client_id', 'Choose a client', 'Client not found'],
+    ['brand_id', 'Choose a brand', 'Brand not found'],
+  ]) {
+    for (const value of [undefined, null, 1.5, String(REQUIRED[key])]) {
+      await assertRejected({ [key]: value }, missing)
+    }
+    await assertRejected({ [key]: 999999 }, unknown)
+  }
+})
+
+test('invalid values are rejected', async () => {
+  for (const rs_percent of [1.5, 101, -1, '5']) {
+    await assertRejected({ rs_percent }, 'RS% must be a whole number from 0 to 100')
+  }
+  for (const cpa of [1.005, -1]) {
+    await assertRejected({ cpa }, 'CPA must be a number of 0 or more, with up to 2 decimals')
+  }
+  await assertRejected({ fix_fee: -1 }, 'Fix Fee must be a number of 0 or more, with up to 2 decimals')
+  await assertRejected({ streams_committed: 1.5 }, 'Streams Committed must be a whole number of 0 or more')
+  await assertRejected({ description: 'a'.repeat(256) }, 'KPI / Description must be 255 characters or fewer')
+  await assertRejected({ base_url: 'javascript:alert(1)' }, 'Base URL is not a valid link')
+  await assertRejected({ api_token: 'a'.repeat(2001) }, 'API Token is not valid')
+})
+
+test('a 255-character description is accepted', async () => {
+  const description = 'a'.repeat(255)
+  const res = await create({ description })
+  assert.equal(res.status, 201)
+  assert.equal(res.body.data.description, description)
+})
+
+test('renaming the client and the brand changes the listed deal', async () => {
+  const { data } = (await create()).body
+  updateClient(REQUIRED.client_id, validateClient({ ...CLIENT, username: 'shroud' }).value)
+  updateBrand(REQUIRED.brand_id, validateBrand({ ...BRAND, brand: 'Globex' }).value)
+  const listed = (await call('GET')).body.data.find(deal => deal.id === data.id)
+  assert.equal(listed.username, 'shroud')
+  assert.equal(listed.brand, 'Globex')
+})
+
+test('DELETE removes only that deal, and a second DELETE returns 404', async () => {
+  const { data } = (await create()).body
+  const before = (await call('GET')).body.data
+
+  const res = await call('DELETE', { id: data.id })
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: { id: data.id }, error: null })
+  assert.deepEqual((await call('GET')).body.data, before.filter(deal => deal.id !== data.id))
+
+  const again = await call('DELETE', { id: data.id })
+  assert.equal(again.status, 404)
+  assert.deepEqual(again.body, NOT_FOUND)
+})
+
+test('GET and DELETE on an unknown or non-numeric id return 404', async () => {
+  const before = allRows()
+  for (const id of [999999, 'abc']) {
+    for (const res of [await call('GET', { id }), await call('DELETE', { id })]) {
+      assert.equal(res.status, 404, String(id))
+      assert.deepEqual(res.body, NOT_FOUND)
+    }
+  }
+  assert.deepEqual(allRows(), before)
+})
+
+test('a client with a deal cannot be deleted until the deal is', async () => {
+  const client = createClient(validateClient(CLIENT).value)
+  const { data } = (await create({ client_id: client.id })).body
+  const clientRow = () => getDb().prepare('SELECT * FROM clients WHERE id = ?').get(client.id)
+  const dealRow = () => getDb().prepare('SELECT * FROM deals WHERE id = ?').get(data.id)
+
+  const refused = await call('DELETE', { resource: 'clients', id: client.id })
+  assert.equal(refused.status, 409)
+  assert.deepEqual(refused.body, { data: null, error: 'This client has deals. Delete them first.' })
+  assert.ok(clientRow())
+  assert.ok(dealRow())
+
+  assert.equal((await call('DELETE', { id: data.id })).status, 200)
+  const res = await call('DELETE', { resource: 'clients', id: client.id })
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: { id: client.id }, error: null })
+  assert.equal(clientRow(), undefined)
+})

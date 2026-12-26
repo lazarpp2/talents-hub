@@ -1,0 +1,125 @@
+import { getDb } from '../db/database.js'
+import { isBlank, normalizeLink } from './links.js'
+import { optionalText } from './text.js'
+
+const MAX_DESCRIPTION_LENGTH = 255
+const MAX_TOKEN_LENGTH = 2000
+const MAX_AMOUNT = 1000000000
+const MAX_PERCENT = 100
+const MAX_STREAMS = 1000000
+
+// api_token is left out on purpose: it is a third-party credential, so lists and write
+// responses must not carry it. Only getDealWithToken adds it.
+export function toPublicDeal(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    client_id: row.client_id,
+    brand_id: row.brand_id,
+    username: row.username,
+    streamer: row.streamer,
+    main_geo: row.main_geo,
+    brand: row.brand,
+    cpa: row.cpa,
+    rs_percent: row.rs_percent,
+    fix_fee: row.fix_fee,
+    streams_committed: row.streams_committed,
+    description: row.description,
+    base_url: row.base_url,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }
+}
+
+// The client's and brand's names are not stored on a deal, so a rename shows on its deals.
+const SELECT_DEALS = `
+  SELECT deals.*, clients.username, clients.streamer, clients.main_geo, brands.brand
+  FROM deals
+  JOIN clients ON clients.id = deals.client_id
+  JOIN brands ON brands.id = deals.brand_id
+`
+
+export function listDeals() {
+  return getDb().prepare(`${SELECT_DEALS} ORDER BY deals.id DESC`).all().map(toPublicDeal)
+}
+
+const getRow = id => getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(id)
+
+export function getDealWithToken(id) {
+  const row = getRow(id)
+  return row ? { ...toPublicDeal(row), api_token: row.api_token } : null
+}
+
+// Takes the value validateDeal returned, never a raw request body.
+export function createDeal(value) {
+  const info = getDb()
+    .prepare(
+      `INSERT INTO deals (
+         client_id, brand_id, cpa, rs_percent, fix_fee, streams_committed, description,
+         base_url, api_token
+       ) VALUES (
+         @client_id, @brand_id, @cpa, @rs_percent, @fix_fee, @streams_committed, @description,
+         @base_url, @api_token
+       )`,
+    )
+    .run(value)
+  return toPublicDeal(getRow(info.lastInsertRowid))
+}
+
+export function deleteDeal(id) {
+  return getDb().prepare('DELETE FROM deals WHERE id = ?').run(id).changes > 0
+}
+
+export function clientHasDeals(clientId) {
+  return Boolean(getDb().prepare('SELECT 1 FROM deals WHERE client_id = ?').get(clientId))
+}
+
+const isAmount = n =>
+  Number.isFinite(n) && n >= 0 && n <= MAX_AMOUNT && Math.round(n * 100) / 100 === n
+
+const isWholeUpTo = max => n => Number.isInteger(n) && n >= 0 && n <= max
+
+const amountError = label => `${label} must be a number of 0 or more, with up to 2 decimals`
+
+// Checks run in form order and stop at the first problem.
+export function validateDeal(body) {
+  const input = body ?? {}
+  const value = {}
+
+  for (const [key, table, missing, unknown] of [
+    ['client_id', 'clients', 'Choose a client', 'Client not found'],
+    ['brand_id', 'brands', 'Choose a brand', 'Brand not found'],
+  ]) {
+    const id = input[key]
+    if (!Number.isSafeInteger(id)) return { error: missing }
+    if (!getDb().prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)) return { error: unknown }
+    value[key] = id
+  }
+
+  for (const [key, isValid, error] of [
+    ['cpa', isAmount, amountError('CPA')],
+    ['rs_percent', isWholeUpTo(MAX_PERCENT), 'RS% must be a whole number from 0 to 100'],
+    ['fix_fee', isAmount, amountError('Fix Fee')],
+    ['streams_committed', isWholeUpTo(MAX_STREAMS), 'Streams Committed must be a whole number of 0 or more'],
+  ]) {
+    const number = input[key] ?? null
+    if (number !== null && !isValid(number)) return { error }
+    value[key] = number
+  }
+
+  value.description = optionalText(input.description, MAX_DESCRIPTION_LENGTH)
+  if (value.description === undefined) {
+    return { error: `KPI / Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer` }
+  }
+
+  value.base_url = null
+  if (!isBlank(input.base_url)) {
+    value.base_url = normalizeLink(input.base_url)
+    if (!value.base_url) return { error: 'Base URL is not a valid link' }
+  }
+
+  value.api_token = optionalText(input.api_token, MAX_TOKEN_LENGTH)
+  if (value.api_token === undefined) return { error: 'API Token is not valid' }
+
+  return { value }
+}

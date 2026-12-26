@@ -38,6 +38,10 @@
   text-decoration: none;
 }
 
+.subLink {
+  padding-left: 28px;
+}
+
 .active {
   background: var(--bg);
   color: var(--text);
@@ -108,6 +112,10 @@
   .nav {
     flex-direction: row;
     flex-wrap: wrap;
+  }
+
+  .subLink {
+    padding-left: 12px;
   }
 
   .account {

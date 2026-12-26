@@ -61,6 +61,22 @@ export function getDb() {
         payment_type    TEXT NOT NULL,
         created_at      TEXT DEFAULT (datetime('now')),
         updated_at      TEXT DEFAULT (datetime('now'))
+      );
+
+      -- api_token is a third-party credential: only GET /api/deals/:id returns it.
+      CREATE TABLE IF NOT EXISTS deals (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id         INTEGER NOT NULL REFERENCES clients(id),
+        brand_id          INTEGER NOT NULL REFERENCES brands(id),
+        cpa               REAL,
+        rs_percent        INTEGER,
+        fix_fee           REAL,
+        streams_committed INTEGER,
+        description       TEXT,
+        base_url          TEXT,
+        api_token         TEXT,
+        created_at        TEXT DEFAULT (datetime('now')),
+        updated_at        TEXT DEFAULT (datetime('now'))
       )
     `)
   }

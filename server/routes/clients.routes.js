@@ -7,6 +7,7 @@ import {
   deleteClient,
   validateClient,
 } from '../services/clients.service.js'
+import { clientHasDeals } from '../services/deals.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
@@ -37,6 +38,10 @@ router.put('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id)
+  // Checked first: the deals foreign key would otherwise throw and surface as a 500.
+  if (clientHasDeals(id)) {
+    return res.status(409).json({ data: null, error: 'This client has deals. Delete them first.' })
+  }
   if (!deleteClient(id)) return notFound(res)
   return res.json({ data: { id }, error: null })
 })

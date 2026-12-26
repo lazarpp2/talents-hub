@@ -2,6 +2,7 @@ import { getDb } from '../db/database.js'
 import { PAYMENT_TYPES } from '../../shared/clientOptions.js'
 import { COUNTRY_CODES } from '../../shared/countries.js'
 import { isBlank, normalizeLink } from './links.js'
+import { optionalText } from './text.js'
 
 const MAX_TEXT_LENGTH = 100
 const MAX_TOKEN_LENGTH = 2000
@@ -71,13 +72,6 @@ export function updateBrand(id, value) {
     )
     .run({ ...toColumns(value), id })
   return info.changes ? toPublicBrand(getRow(id)) : null
-}
-
-// Returns the trimmed text, null when blank, or undefined when it is not acceptable.
-function optionalText(input, maxLength) {
-  const text = input ?? ''
-  if (typeof text !== 'string' || text.trim().length > maxLength) return undefined
-  return text.trim() || null
 }
 
 // Checks run in form order and stop at the first problem.
