@@ -44,6 +44,21 @@ export function getClient(id) {
   return toPublicClient(getDb().prepare('SELECT * FROM clients WHERE id = ?').get(id))
 }
 
+const comparable = text => text.trim().normalize('NFC').toLowerCase()
+
+// Takes a validated value, and the id of the client being edited (none when adding).
+// Compared here, not in SQL: SQLite's NOCASE and lower() only ignore the case of ASCII letters.
+export function findClientConflict(value, id) {
+  const others = getDb()
+    .prepare('SELECT id, username, streamer FROM clients')
+    .all()
+    .filter(row => row.id !== id)
+  const taken = key => others.some(row => comparable(row[key]) === comparable(value[key]))
+  if (taken('username')) return 'This username is already used by another client'
+  if (taken('streamer')) return 'This streamer is already used by another client'
+  return null
+}
+
 // Takes the value validateClient returned, never a raw request body.
 export function createClient(value) {
   const db = getDb()

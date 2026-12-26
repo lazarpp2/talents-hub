@@ -7,6 +7,7 @@ import {
   updateClient,
   deleteClient,
   validateClient,
+  findClientConflict,
 } from '../services/clients.service.js'
 import { clientHasDeals } from '../services/deals.service.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -16,6 +17,7 @@ const router = Router()
 router.use(requireAuth)
 
 const notFound = res => res.status(404).json({ data: null, error: 'Client not found' })
+const conflict = (res, error) => res.status(409).json({ data: null, error })
 
 router.param('id', (_req, res, next, id) => (/^\d+$/.test(id) ? next() : notFound(res)))
 
@@ -31,6 +33,8 @@ router.get('/:id', (req, res) => {
 router.post('/', (req, res) => {
   const { value, error } = validateClient(req.body)
   if (error) return res.status(400).json({ data: null, error })
+  const taken = findClientConflict(value)
+  if (taken) return conflict(res, taken)
   return res.status(201).json({ data: createClient(value), error: null })
 })
 
@@ -38,16 +42,18 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   const { value, error } = validateClient(req.body)
   if (error) return res.status(400).json({ data: null, error })
-  const client = updateClient(Number(req.params.id), value)
-  if (!client) return notFound(res)
-  return res.json({ data: client, error: null })
+  const id = Number(req.params.id)
+  if (!getClient(id)) return notFound(res)
+  const taken = findClientConflict(value, id)
+  if (taken) return conflict(res, taken)
+  return res.json({ data: updateClient(id, value), error: null })
 })
 
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id)
   // Checked first: the deals foreign key would otherwise throw and surface as a 500.
   if (clientHasDeals(id)) {
-    return res.status(409).json({ data: null, error: 'This client has deals. Delete them first.' })
+    return conflict(res, 'This client has deals. Delete them first.')
   }
   if (!deleteClient(id)) return notFound(res)
   return res.json({ data: { id }, error: null })

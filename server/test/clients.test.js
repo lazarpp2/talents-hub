@@ -61,7 +61,13 @@ async function call(method, { body, auth = true, id } = {}) {
   return { status: res.status, body: await res.json() }
 }
 
-const create = overrides => call('POST', { body: { ...REQUIRED, ...overrides } })
+// Usernames and streamers are unique, so each call gets its own.
+let created = 0
+const create = overrides => {
+  created += 1
+  const names = { username: `${REQUIRED.username}${created}`, streamer: `${REQUIRED.streamer}${created}` }
+  return call('POST', { body: { ...REQUIRED, ...names, ...overrides } })
+}
 
 async function assertRejected(overrides, error) {
   const res = await create(overrides)
@@ -250,7 +256,8 @@ test('PUT replaces the fields, keeps id and created_at, and GET shows the change
 
 test('PUT that leaves out an optional link stores null', async () => {
   const { data } = (await create({ instagram_url: 'https://instagram.com/ninja' })).body
-  const res = await call('PUT', { id: data.id, body: REQUIRED })
+  const body = { ...REQUIRED, username: data.username, streamer: data.streamer }
+  const res = await call('PUT', { id: data.id, body })
   assert.equal(res.status, 200)
   assert.equal(res.body.data.instagram_url, null)
   assert.equal((await stored(data.id)).instagram_url, null)
@@ -293,4 +300,79 @@ test('a link that is over 500 characters once encoded returns 400', async () => 
   const res = await create({ channel_url: `https://twitch.tv/${'я'.repeat(100)}` })
   assert.equal(res.status, 400)
   assert.deepEqual(res.body, { data: null, error: 'Link to Channel is not a valid link' })
+})
+
+const USERNAME_TAKEN = { data: null, error: 'This username is already used by another client' }
+const STREAMER_TAKEN = { data: null, error: 'This streamer is already used by another client' }
+
+async function assertTaken(send, expected) {
+  const before = (await call('GET')).body.data
+  const res = await send()
+  assert.equal(res.status, 409)
+  assert.deepEqual(res.body, expected)
+  assert.deepEqual((await call('GET')).body.data, before)
+}
+
+test('POST with a username in use returns 409 and adds nothing', async () => {
+  const { data } = (await create()).body
+  await assertTaken(() => create({ username: data.username }), USERNAME_TAKEN)
+})
+
+test('POST with a streamer in use returns 409 and adds nothing', async () => {
+  const { data } = (await create()).body
+  await assertTaken(() => create({ streamer: data.streamer }), STREAMER_TAKEN)
+})
+
+test('the username is reported when both names are in use', async () => {
+  const { data } = (await create()).body
+  await assertTaken(() => create({ username: data.username, streamer: data.streamer }), USERNAME_TAKEN)
+})
+
+test('case and surrounding spaces are ignored, in any alphabet', async () => {
+  assert.equal((await create({ username: 'Shadow', streamer: 'Nova' })).status, 201)
+  await assertTaken(() => create({ username: '  sHADOW ' }), USERNAME_TAKEN)
+  await assertTaken(() => create({ streamer: ' NOVA  ' }), STREAMER_TAKEN)
+
+  const { status, body } = await create({ username: 'Иван', streamer: 'Пётр' })
+  assert.equal(status, 201)
+  assert.equal(body.data.username, 'Иван')
+  await assertTaken(() => create({ username: ' ИВАН ' }), USERNAME_TAKEN)
+  // Decomposed ё, which NFC joins back into one letter.
+  await assertTaken(() => create({ streamer: ' ПЁТР '.normalize('NFD') }), STREAMER_TAKEN)
+})
+
+test("PUT to another client's username or streamer returns 409 and leaves the row unchanged", async () => {
+  const other = (await create()).body.data
+  const { data } = (await create()).body
+  const own = { ...REQUIRED, username: data.username, streamer: data.streamer }
+  await assertTaken(
+    () => call('PUT', { id: data.id, body: { ...own, username: other.username.toUpperCase() } }),
+    USERNAME_TAKEN,
+  )
+  await assertTaken(
+    () => call('PUT', { id: data.id, body: { ...own, streamer: other.streamer.toUpperCase() } }),
+    STREAMER_TAKEN,
+  )
+})
+
+test("PUT keeps the client's own names, or changes only their case", async () => {
+  const { data } = (await create()).body
+  for (const change of [text => text, text => text.toUpperCase()]) {
+    const names = { username: change(data.username), streamer: change(data.streamer) }
+    const res = await call('PUT', { id: data.id, body: { ...REQUIRED, ...names } })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.username, names.username)
+    assert.equal(res.body.data.streamer, names.streamer)
+  }
+})
+
+test("a username equal to another client's streamer is accepted", async () => {
+  const { data } = (await create()).body
+  assert.equal((await create({ username: data.streamer })).status, 201)
+})
+
+test('the names of a deleted client can be used again', async () => {
+  const { data } = (await create()).body
+  assert.equal((await call('DELETE', { id: data.id })).status, 200)
+  assert.equal((await create({ username: data.username, streamer: data.streamer })).status, 201)
 })

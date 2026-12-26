@@ -56,7 +56,9 @@ export function getDb() {
       );
 
       -- No CHECK constraints: migrations are additive only, so one could not be
-      -- widened when an option is added. Duplicate usernames are allowed.
+      -- widened when an option is added. username and streamer are kept unique by the clients
+      -- routes, not by a UNIQUE index: rows created before the rule may contain duplicates, and
+      -- creating the index would then fail at startup.
       CREATE TABLE IF NOT EXISTS clients (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
         username         TEXT NOT NULL,

@@ -8,7 +8,7 @@
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
-- `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
+- `server/services/clients.service.js`: client queries, `toPublicClient`, `validateClient` and `findClientConflict`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
 - `server/services/clientPaymentMethods.service.js`: client payment method queries, `toPublicPaymentMethod` and `validatePaymentMethod`.
 - `server/routes/clientPaymentMethods.routes.js`: the `/api/clients/:clientId/payment-methods` routes, all behind `requireAuth`.
@@ -81,8 +81,8 @@ An invite token is 32 random bytes in base64url and lasts 7 days. Only its SHA-2
 | Column | Definition | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
-| `username` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Duplicates allowed |
-| `streamer` | `TEXT NOT NULL` | 1 to 100 characters, trimmed |
+| `username` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Unique, ignoring case |
+| `streamer` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Unique, ignoring case |
 | `telegram_contact` | `TEXT` | Optional, up to 100 characters |
 | `channel_url` | `TEXT NOT NULL` | Link (see the link rule) |
 | `instagram_url` | `TEXT` | Optional link |
@@ -96,6 +96,9 @@ An invite token is 32 random bytes in base64url and lasts 7 days. Only its SHA-2
 | `other_geos` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of codes; an array in the API. No duplicates, never `main_geo` |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `PUT` |
+
+Uniqueness is checked by `findClientConflict` in the `POST` and `PUT` routes, not by an index, because
+older rows may contain duplicates. An older duplicate must be renamed the next time it is edited.
 
 There are no `CHECK` constraints: migrations are additive only, so one could not be widened when an
 option is added. Options are enforced by `validateClient`.
@@ -320,8 +323,8 @@ Every API response is `{ data, error }`.
 | `POST /api/auth/logout` | 200 `{ data: null, error: null }`, both cookies cleared | |
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
 | `GET /api/clients/:id` | 200 `data:` the client | 401; 404 `Client not found` |
-| `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
-| `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | 401; 400 as for `POST`, checked before the id is looked up; 404 `Client not found` |
+| `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field; 409 `This username is already used by another client` or `This streamer is already used by another client` |
+| `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | In this order: 401; 400 as for `POST`; 404 `Client not found`; 409 `This username is already used by another client` or `This streamer is already used by another client` |
 | `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo. Also deletes the client's payment methods | 401; 404 `Client not found`; 409 `This client has deals. Delete them first.` |
 | `GET /api/clients/:clientId/payment-methods` | 200 `data:` the client's payment methods, newest first, sent with `Cache-Control: no-store` | 401; 404 `Client not found` |
 | `POST /api/clients/:clientId/payment-methods` `{ type, ...fields }` | 201 `data:` the new method | 401; 404 `Client not found`; 400 `Choose Crypto or Bank`, or the message for the first invalid or missing field |
