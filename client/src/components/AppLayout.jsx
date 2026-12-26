@@ -35,10 +35,17 @@ export default function AppLayout() {
             Deals
           </NavLink>
         </nav>
-        <div className={styles.account}>
-          <p className={styles.email}>{user.email}</p>
-          <button className={styles.button} type="button" onClick={handleSignOut}>Sign out</button>
-          {error && <p className={styles.error} role="alert">{error}</p>}
+        <div className={styles.bottom}>
+          {user.role === 'admin' && (
+            <nav className={styles.nav} aria-label="Settings">
+              <NavLink to="/app/configurations" className={linkClass}>Configurations</NavLink>
+            </nav>
+          )}
+          <div className={styles.account}>
+            <p className={styles.email}>{user.email}</p>
+            <button className={styles.button} type="button" onClick={handleSignOut}>Sign out</button>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+          </div>
         </div>
       </div>
       <main className={styles.main}>

@@ -62,7 +62,7 @@ export default function LoginPage() {
               required
             />
           </div>
-          <p className={styles.help}>First time here? Enter your setup code as the password.</p>
+          <p className={styles.help}>First time here? Admins enter the setup code as the password. Managers use their invite link.</p>
           {error && <p className={styles.error} role="alert">{error}</p>}
           <button className={styles.button} type="submit" disabled={pending}>
             {pending ? 'Signing in…' : 'Sign in'}

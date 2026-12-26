@@ -7,6 +7,15 @@ const DEFAULT_DB_PATH = fileURLToPath(new URL('../../data/talents.db', import.me
 
 let db
 
+// ALTER, not an edit to CREATE TABLE users: CREATE TABLE IF NOT EXISTS leaves an existing
+// database unchanged, so a column added there would never reach it.
+function addUserColumns(database) {
+  const existing = new Set(database.pragma('table_info(users)').map(column => column.name))
+  for (const column of ['name', 'invite_token_hash', 'invite_expires_at']) {
+    if (!existing.has(column)) database.exec(`ALTER TABLE users ADD COLUMN ${column} TEXT`)
+  }
+}
+
 export function getDb() {
   if (!db) {
     // Read here, not at module load, so tests can set DB_PATH first.
@@ -79,6 +88,7 @@ export function getDb() {
         updated_at        TEXT DEFAULT (datetime('now'))
       )
     `)
+    addUserColumns(db)
   }
   return db
 }

@@ -66,7 +66,7 @@ test('/me without a cookie returns null data', async () => {
 test('/set-password without a cookie or body returns 401', async () => {
   const res = await call('POST', '/set-password')
   assert.equal(res.status, 401)
-  assert.equal(res.body.error, 'Setup session expired. Sign in again with your setup code.')
+  assert.equal(res.body.error, 'Your setup session has expired. Start again.')
 })
 
 test('the correct email with a wrong code returns 401', async () => {

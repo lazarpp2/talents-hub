@@ -7,27 +7,41 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | Path | Page (`pages/`) | Behaviour |
 |---|---|---|
 | `/` | `ComingSoonPage.jsx` | Public |
-| `/login` | `LoginPage.jsx` | Admin sign-in. A signed-in user goes to `/app` |
+| `/login` | `LoginPage.jsx` | Sign-in for the admin and managers. A signed-in user goes to `/app` |
 | `/set-password` | `SetPasswordPage.jsx` | First-login password. A signed-in user goes to `/app` |
+| `/invite` | `InvitePage.jsx` | Public. A manager accepts an invite link and chooses a password |
 | `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
 | `/app/clients` | `ClientsPage.jsx` | Clients table with filters |
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
+| `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
+| `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
+| `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Placeholder |
 | `*` | | Redirects to `/` |
 
 `ProtectedRoute` (in `App.jsx`) renders nothing while loading and redirects to `/login` without a
 user. It only guards the UI; the server must protect the data.
 
+`AdminRoute`, used inside it, redirects to `/app` when `user.role` is not `admin`. It only guards
+the UI too; the server checks the role itself.
+
 ## Signed-in layout (`components/AppLayout.jsx`)
 
 `/app` and the pages nested under it share `AppLayout`, wrapped once in `ProtectedRoute`. It has a
 220px sticky sidebar (a top bar at 720px and narrower) with the `<nav aria-label="Main">` links,
-the signed-in email and sign out. The page renders in its `<main>` through `<Outlet />`, with the
+the signed-in email and sign out. Admins also get `<nav aria-label="Settings">` with the
+"Configurations" link, directly above the email, at the bottom of the sidebar. The page renders in its `<main>` through `<Outlet />`, with the
 padding already applied. A new signed-in page needs a nested route and a `NavLink`.
 
 "Deals" sits directly under "Brands", indented with `.subLink` (no indent at 720px and narrower).
 The Brands link has `end`, because `/app/brands/deals` is nested under `/app/brands` and both links
 would otherwise be highlighted.
+
+## Configurations section
+
+`ConfigurationsPage` is for admins only. It has the title, a tab bar of `NavLink`s
+(`<nav aria-label="Configurations">`: "Managers" and "Aff Systems") and an `<Outlet />` for the
+nested page, whose heading is an `<h2>`. `AffSystemsPage` is a placeholder.
 
 ## Clients page
 
@@ -46,7 +60,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
-| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients and deals. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
+| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals and managers. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
 | `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: two steps, "Deal Terms" and "API Setup", in one form, then `POST /api/deals`. Loads `GET /api/brands` for the brand select; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
@@ -56,8 +70,8 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 ### Dialogs
 
-`ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog` and
-`ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
+`ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
+`ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
 `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
@@ -98,6 +112,38 @@ empty, the page links to the Clients page. A deleted deal is removed from `deals
 | `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the table and the dialog. Each returns `null` for `null` |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
 
+## Managers page
+
+`ManagersPage` (under Configurations) loads `GET /api/managers` once on mount and owns `managers`
+(`null` until loaded), `invite`, `renewingId` and the errors. The list is shown newest first. A new
+manager is put first, even if the form was cancelled while the request ran, and a deleted one is
+removed. "New link" replaces the manager in place; one such request runs at a time, and its error
+shows above the table.
+
+The app sends no email: the admin copies the link. `invite_token` comes only from `POST
+/api/managers` and `POST /api/managers/:id/invite`, and is kept only in component state, never in
+`localStorage`. The link is `<origin>/invite#<token>`: after `#`, the token is never sent to the
+server in a URL or written to access logs.
+
+| File | What it does |
+|---|---|
+| `components/ManagersTable.jsx` | `{ managers, renewingId, onRenew, onDelete }`: name, email and status ("Active", "Invited", "Invite expired"). "New link" shows only when not active |
+| `components/ManagerFormDialog.jsx` | `{ onClose, onCreated }`: name and email, then `POST /api/managers`. `onCreated({ manager, invite_token })` is called even if the dialog was cancelled meanwhile. Mounted only while open |
+| `components/InviteLinkDialog.jsx` | `{ manager, token, onClose }`: the link with "Copy link"; if copying fails, the field's text is selected. Keyed by token |
+| `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/managers/:id`. Keyed by manager id |
+
+## Invite page
+
+`InvitePage` (`/invite#<token>`) asks for the invited email and posts `{ token, email }` to
+`/api/auth/invite`. On a match it opens `components/InvitePasswordDialog.jsx`
+(`{ name, token, onClose }`), which calls `setPassword(password, token)`; once `user` is set the page goes to `/app`.
+Closing the dialog returns to the email form.
+
+- The token is read from `window.location.hash` on submit, not on mount: opening another invite in
+  the same tab changes only the hash. Never put it in page text, the title, storage or the console.
+- Someone already signed in gets "Sign out" and "Go to the app" instead of the form, because setting
+  a password would replace their session.
+
 ## Auth context (`hooks/useAuth.jsx`)
 
 `AuthProvider` asks `GET /api/auth/me` once on mount. `useAuth()` returns:
@@ -107,7 +153,7 @@ empty, the page links to the Clients page. A deleted deal is removed from `deals
 | `user` | The public user, or `null` |
 | `loading` | `true` until `/me` answers |
 | `login(email, password)` | Returns `{ setup_required, user }`; sets `user` unless setup is required |
-| `setPassword(password)` | Saves the first password and sets `user` |
+| `setPassword(password, inviteToken)` | Saves the first password and sets `user`. `inviteToken` is only for a manager's invite |
 | `logout()` | Signs out and clears `user` |
 
 ## API helper (`lib/api.js`)
@@ -137,8 +183,8 @@ theme, and `:root` sets `color-scheme: dark` so native controls such as dropdown
 
 ## Page pattern
 
-- One component per file in `pages/`, default export, styled by a CSS Module. `LoginPage` and
-  `SetPasswordPage` share `AuthPage.module.css`.
+- One component per file in `pages/`, default export, styled by a CSS Module. `LoginPage`,
+  `SetPasswordPage` and `InvitePage` share `AuthPage.module.css`.
 - Set `document.title` in a `useEffect`.
 - A public page's root element is `<main className={styles.page}>`. Pages under `/app` must not
   render `<main>`, because `AppLayout` already does. Their titles are 24px, weight 600.

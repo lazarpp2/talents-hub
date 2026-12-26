@@ -26,8 +26,9 @@ export function AuthProvider({ children }) {
     return data
   }
 
-  async function setPassword(password) {
-    const data = await request('/api/auth/set-password', { method: 'POST', body: { password } })
+  // inviteToken is only for a manager accepting an invite.
+  async function setPassword(password, inviteToken) {
+    const data = await request('/api/auth/set-password', { method: 'POST', body: { password, invite_token: inviteToken } })
     setUser(data)
     return data
   }

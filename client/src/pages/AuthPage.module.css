@@ -25,6 +25,7 @@
   color: var(--text-muted);
   font-size: 13px;
   margin-bottom: 28px;
+  overflow-wrap: anywhere;
 }
 
 .form {

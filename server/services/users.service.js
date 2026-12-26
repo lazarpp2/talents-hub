@@ -44,11 +44,16 @@ export function isValidSetupCode(user, code) {
   return timingSafeEqual(sha256(code.trim()), sha256(expected))
 }
 
-export async function setInitialPassword(id, password) {
+export async function setInitialPassword(id, password, inviteHash = null) {
   const hash = await bcrypt.hash(password, BCRYPT_ROUNDS)
-  // "password_hash IS NULL" is what makes setup single-use.
+  // "password_hash IS NULL" is what makes setup single-use. Choosing a password also uses up
+  // the invite. "invite_token_hash IS ?" refuses if the invite changed since it was checked.
   const info = getDb()
-    .prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ? AND password_hash IS NULL")
-    .run(hash, id)
+    .prepare(
+      `UPDATE users SET password_hash = ?, invite_token_hash = NULL, invite_expires_at = NULL,
+         updated_at = datetime('now')
+       WHERE id = ? AND password_hash IS NULL AND invite_token_hash IS ?`,
+    )
+    .run(hash, id, inviteHash)
   return info.changes === 1
 }

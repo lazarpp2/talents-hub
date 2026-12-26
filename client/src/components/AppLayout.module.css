@@ -47,11 +47,17 @@
   color: var(--text);
 }
 
+.bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: auto;
+}
+
 .account {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: auto;
   padding: 0 12px;
 }
 
@@ -118,12 +124,18 @@
     padding-left: 12px;
   }
 
-  .account {
+  .bottom {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     margin-top: 0;
     margin-left: auto;
+  }
+
+  .account {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
     padding: 0;
   }
 

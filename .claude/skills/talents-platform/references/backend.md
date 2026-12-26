@@ -4,9 +4,9 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use and creates the schema.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
-- `server/middleware/auth.js`: `requireAuth` and `userFromToken`, which checks a token.
+- `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
 - `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
@@ -16,12 +16,16 @@
 - `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
 - `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `clientHasDeals` and `validateDeal`.
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
+- `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
+- `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes and their validation.
 - `server/test/deals.test.js`: the deals routes, their validation and the client delete guard.
+- `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
+- `server/test/invite.test.js`: redeeming an invite link, through to the manager's first password and sign-in.
 
 ## Schema: `users`
 
@@ -30,16 +34,33 @@
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
 | `email` | `TEXT COLLATE NOCASE NOT NULL UNIQUE` | Case does not make a new account |
 | `password_hash` | `TEXT` | bcrypt, 12 rounds. `NULL` means first-login setup is not finished |
-| `role` | `TEXT NOT NULL DEFAULT 'admin'` | Returned to the client; nothing checks it yet |
+| `role` | `TEXT NOT NULL DEFAULT 'admin'` | `'admin'` or `'manager'`. Returned to the client; `requireAdmin` checks it |
 | `active` | `INTEGER NOT NULL DEFAULT 1` | `0` blocks login and invalidates existing tokens |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
-| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set when the first password is saved |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set when the first password is saved and when an invite is renewed |
+| `name` | `TEXT` | A manager's name, 1 to 100 characters. `NULL` for the admin |
+| `invite_token_hash` | `TEXT` | SHA-256 hex of the invite token. `NULL` when there is no open invite |
+| `invite_expires_at` | `TEXT` | UTC, in `datetime('now')` format. `NULL` when there is no open invite |
 
 The table is created with `CREATE TABLE IF NOT EXISTS`, so editing that statement does not change an
-existing database. A new column needs an additive migration.
+existing database. A new column needs an additive migration. `name`, `invite_token_hash` and
+`invite_expires_at` are not in that statement: `getDb()` adds each one that is missing with
+`ALTER TABLE users ADD COLUMN`.
 
 Never return a raw row. Use `toPublicUser(row)`, which gives `{ id, email, role, created_at }` (the
 "user" below) and `null` for no row.
+
+### Managers and invites
+
+A manager is a `users` row with `role = 'manager'`. `toPublicManager(row)` gives
+`{ id, name, email, status, invite_expires_at, created_at }` (the "manager" below), never
+`password_hash` or `invite_token_hash`. `status` is worked out in SQL, not stored: `active` when there
+is a password hash, else `invited` when `invite_expires_at` is later than `datetime('now')`, else
+`expired`.
+
+An invite token is 32 random bytes in base64url and lasts 7 days. Only its SHA-256 hex digest
+(`hashInviteToken`) is stored: the raw token is returned once and never stored or logged.
+`setInitialPassword` clears both invite columns, so choosing a password uses up the invite.
 
 ## Schema: `clients`
 
@@ -137,7 +158,8 @@ Every API response is `{ data, error }`.
 |---|---|---|
 | `GET /api/health` | 200 `{ data: { ok: true }, error: null }`. Public; the deploy curls it | |
 | `POST /api/auth/login` `{ email, password }` | 200 `data: { setup_required: false, user }` and the session cookie. First login: 200 `data: { setup_required: true, user: null }` and the setup cookie | 400 `Email and password required`; 401 `Invalid credentials`; 429 |
-| `POST /api/auth/set-password` `{ password }` | 200 `data:` user, session cookie set, setup cookie cleared | 401 no valid setup cookie (checked before the body); 400 under 10 characters, over 72 bytes, or equal to the setup code; 409 password already set; 429 |
+| `POST /api/auth/invite` `{ token, email }` | 200 `data: { name }` and the setup cookie. No session, and the invite stays open | 400 `Enter your email` (either field missing, blank or not a string); 401 `This link does not match that email, or it has expired. Ask your admin for a new link.`; 429 |
+| `POST /api/auth/set-password` `{ password, invite_token }` (`invite_token` for managers) | 200 `data:` user, session cookie set, setup cookie cleared | 401 `Your setup session has expired. Start again.` when there is no valid setup cookie (checked before the body), or when a manager's `invite_token` is not their open invite; 400 under 10 characters, over 72 bytes, or equal to the setup code; 409 password already set; 429 |
 | `GET /api/auth/me` | 200 `data:` user, or `null` when there is no valid session (not an error) | |
 | `POST /api/auth/logout` | 200 `{ data: null, error: null }`, both cookies cleared | |
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
@@ -152,14 +174,20 @@ Every API response is `{ data, error }`.
 | `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
+| `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
+| `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
+| `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
+| `DELETE /api/managers/:id` | 200 `data: { id }`, with `id` a number. Permanent. Managers only | 401; 403; 404 `Manager not found` |
 | any other `/api/*` | | 404 `Not found` |
 
-- `login` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
+- `login`, `invite` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
   The 429 body is `{ data: null, error }`. `app.set('trust proxy', 1)` assumes one proxy (nginx).
 - Every login failure past input validation returns the same 401: unknown email, inactive account,
   wrong password or wrong setup code.
-- An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found` or
-  `Deal not found`.
+- An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
+  `Deal not found` or `Manager not found`.
+- 403 is `Only an admin can do this.`. Only `/api/managers` is limited to the admin: managers may use
+  clients, brands and deals.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands and no `PUT` route for deals.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
@@ -192,6 +220,20 @@ Logout clears the cookies; there is no server-side revocation list.
 **Why the setup code exists:** the site is public, so an email alone must not be able to claim the
 admin account.
 
+## Manager invite
+
+1. The admin adds a manager with `POST /api/managers` and gets the raw `invite_token` once.
+2. The manager opens the link and types their email. `POST /api/auth/invite` calls
+   `findInvitedUser`, which looks the row up by the token's hash and requires an active manager with
+   no password, an invite that has not expired and a matching email (trimmed, any case).
+3. The server sets `setup_token`, not a session. The invite is not used up, so the link still works
+   if the manager stops halfway.
+4. The manager chooses a password through the same `POST /api/auth/set-password` as the admin, and
+   sends `invite_token` again. It must still be that user's open invite, because the cookie names only
+   a user and every tab shares it. Saving clears both invite columns, so the link stops working.
+
+Every failed check gets the same 401, so it does not reveal which part was wrong.
+
 ## Adding a protected route
 
 Put `requireAuth` from `server/middleware/auth.js` in front of the handler:
@@ -210,4 +252,6 @@ To protect a whole router, use `router.use(requireAuth)` before its routes.
 - On success it sets `req.user` to the public user (`toPublicUser`), so the password hash never
   reaches a route.
 - It needs `cookie-parser` mounted before it.
-- It does not check `role`.
+- It does not check `role`. For an admin-only route, put `requireAdmin` after it
+  (`router.use(requireAuth, requireAdmin)`): any other role gets 403
+  `{ data: null, error: 'Only an admin can do this.' }`.

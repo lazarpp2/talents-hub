@@ -3,16 +3,27 @@ import AppLayout from './components/AppLayout.jsx'
 import { AuthProvider, useAuth } from './hooks/useAuth.jsx'
 import BrandsPage from './pages/BrandsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
+import AffSystemsPage from './pages/AffSystemsPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
+import ConfigurationsPage from './pages/ConfigurationsPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import DealsPage from './pages/DealsPage.jsx'
+import InvitePage from './pages/InvitePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import ManagersPage from './pages/ManagersPage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
   if (loading) return null
   if (!user) return <Navigate to="/login" replace />
+  return children
+}
+
+// Only guards the UI: the server checks the role itself.
+function AdminRoute({ children }) {
+  const { user } = useAuth()
+  if (user.role !== 'admin') return <Navigate to="/app" replace />
   return children
 }
 
@@ -24,11 +35,17 @@ export default function App() {
           <Route path="/" element={<ComingSoonPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/set-password" element={<SetPasswordPage />} />
+          <Route path="/invite" element={<InvitePage />} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsPage />} />
             <Route path="brands" element={<BrandsPage />} />
             <Route path="brands/deals" element={<DealsPage />} />
+            <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
+              <Route index element={<Navigate to="managers" replace />} />
+              <Route path="managers" element={<ManagersPage />} />
+              <Route path="aff-systems" element={<AffSystemsPage />} />
+            </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

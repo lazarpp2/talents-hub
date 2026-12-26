@@ -5,11 +5,13 @@ import { rateLimit } from 'express-rate-limit'
 
 import {
   findUserByEmail,
+  getUserById,
   toPublicUser,
   isValidSetupCode,
   setInitialPassword,
   DUMMY_HASH,
 } from '../services/users.service.js'
+import { findInvitedUser } from '../services/managers.service.js'
 import { userFromToken } from '../middleware/auth.js'
 
 const router = Router()
@@ -85,16 +87,46 @@ router.post('/login', createLimiter(), async (req, res) => {
   return res.json({ data: { setup_required: false, user: toPublicUser(user) }, error: null })
 })
 
+// Checks an invite link and lets its manager on to set-password. It starts no session and does
+// not use up the invite: saving the password does that. Never log the token.
+router.post('/invite', createLimiter(), (req, res) => {
+  const { token, email } = req.body ?? {}
+  if (typeof token !== 'string' || typeof email !== 'string' || !token.trim() || !email.trim()) {
+    return res.status(400).json({ data: null, error: 'Enter your email' })
+  }
+
+  // One answer for every failure, so it does not reveal which part was wrong.
+  const user = findInvitedUser(token, email)
+  if (!user) {
+    return res.status(401).json({
+      data: null,
+      error: 'This link does not match that email, or it has expired. Ask your admin for a new link.',
+    })
+  }
+
+  setSetupCookie(res, user.id)
+  return res.json({ data: { name: user.name }, error: null })
+})
+
 router.post('/set-password', createLimiter(), async (req, res) => {
   // First, before the body is looked at: the deploy smoke test calls this with none.
   const user = userFromToken(req.cookies?.setup_token, 'setup')
   if (!user) {
-    return res
-      .status(401)
-      .json({ data: null, error: 'Setup session expired. Sign in again with your setup code.' })
+    return res.status(401).json({ data: null, error: 'Your setup session has expired. Start again.' })
   }
 
-  const { password } = req.body ?? {}
+  const { password, invite_token } = req.body ?? {}
+
+  // The setup cookie names only a user, and every tab shares it. A manager must also send the
+  // invite being redeemed: it stops matching once the link is replaced, or when another tab
+  // has put a different user in the cookie.
+  const expired = () =>
+    res.status(401).json({ data: null, error: 'Your setup session has expired. Start again.' })
+  if (user.password_hash === null && (user.role === 'manager' || invite_token !== undefined)) {
+    const invited = typeof invite_token === 'string' && findInvitedUser(invite_token, user.email)
+    if (!invited || invited.id !== user.id) return expired()
+  }
+
   const reject = error => res.status(400).json({ data: null, error })
 
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
@@ -103,7 +135,9 @@ router.post('/set-password', createLimiter(), async (req, res) => {
   if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) return reject('Password is too long')
   if (isValidSetupCode(user, password)) return reject('Choose a password different from the setup code')
 
-  if (!(await setInitialPassword(user.id, password))) {
+  if (!(await setInitialPassword(user.id, password, user.invite_token_hash))) {
+    // Still no password: the link was replaced while this one was being hashed.
+    if (getUserById(user.id)?.password_hash === null) return expired()
     clearSetupCookie(res)
     return res.status(409).json({ data: null, error: 'Password already set. Sign in instead.' })
   }
