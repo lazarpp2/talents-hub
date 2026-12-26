@@ -52,7 +52,7 @@ Never return a raw row. Use `toPublicUser(row)`, which gives `{ id, email, role,
 | `main_geo` | `TEXT NOT NULL` | A `COUNTRY_CODES` value |
 | `other_geos` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of codes; an array in the API. No duplicates, never `main_geo` |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
-| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Nothing updates clients yet |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `PUT` |
 
 There are no `CHECK` constraints: migrations are additive only, so one could not be widened when an
 option is added. Options are enforced by `validateClient`.
@@ -63,7 +63,7 @@ fields are `null`.
 ### Link rule
 
 Client links become clickable, so `validateClient` must never let `javascript:` or similar through.
-Each link is trimmed, at most 500 characters, and gets `https://` in front unless it already starts
+Each link is trimmed, at most 500 characters (both as typed and as stored), and gets `https://` in front unless it already starts
 with `scheme://`. It must then parse with `new URL()`, use `http:` or `https:` and have a hostname
 containing a dot, with no username or password (so email addresses are rejected). `url.href` is stored. Any new link field must go through the same check.
 
@@ -80,12 +80,15 @@ Every API response is `{ data, error }`.
 | `POST /api/auth/logout` | 200 `{ data: null, error: null }`, both cookies cleared | |
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
 | `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
+| `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | 401; 400 as for `POST`, checked before the id is looked up; 404 `Client not found` |
+| `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo | 401; 404 `Client not found` |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
   The 429 body is `{ data: null, error }`. `app.set('trust proxy', 1)` assumes one proxy (nginx).
 - Every login failure past input validation returns the same 401: unknown email, inactive account,
   wrong password or wrong setup code.
+- An `:id` that is not all digits gets the same 404 `Client not found`.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
 - Non-API requests get static files from `dist/`, then `index.html` (SPA fallback).
 

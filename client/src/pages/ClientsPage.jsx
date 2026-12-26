@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import AddClientDialog from '../components/AddClientDialog.jsx'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ClientFilters, { EMPTY_FILTERS } from '../components/ClientFilters.jsx'
+import ClientFormDialog from '../components/ClientFormDialog.jsx'
 import ClientsTable from '../components/ClientsTable.jsx'
+import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import { request } from '../lib/api.js'
 import styles from './ClientsPage.module.css'
 
@@ -19,7 +20,11 @@ export default function ClientsPage() {
   const [clients, setClients] = useState(null)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [error, setError] = useState('')
-  const [adding, setAdding] = useState(false)
+  // The number of the open Add dialog, or null. Each opening gets a new one.
+  const [adding, setAdding] = useState(null)
+  const addCount = useRef(0)
+  const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
 
   const load = useCallback(async () => {
     setError('')
@@ -35,13 +40,31 @@ export default function ClientsPage() {
     load()
   }, [load])
 
+  // An edit or delete can remove the last client of the filtered country. Its option
+  // goes with it, so the select would show "All" while still filtering.
+  if (filters.country && clients && !clients.some(client => client.main_geo === filters.country)) {
+    setFilters({ ...filters, country: '' })
+  }
+
   const visible = clients?.filter(client => matches(client, filters))
 
   // The new client goes first, as the server would list it, with no filter hiding it.
-  function handleCreated(client) {
+  function handleCreated(client, dialog) {
     setClients(current => [client, ...current])
     setFilters(EMPTY_FILTERS)
-    setAdding(false)
+    setAdding(current => (current === dialog ? null : current))
+  }
+
+  // All three close only their own dialog: a request can finish after that
+  // dialog was cancelled and another one opened.
+  function handleSaved(saved) {
+    setClients(current => current.map(client => (client.id === saved.id ? saved : client)))
+    setEditing(current => (current?.id === saved.id ? null : current))
+  }
+
+  function handleDeleted(id) {
+    setClients(current => current.filter(client => client.id !== id))
+    setDeleting(current => (current?.id === id ? null : current))
   }
 
   function renderContent() {
@@ -60,7 +83,7 @@ export default function ClientsPage() {
         <ClientFilters clients={clients} filters={filters} onChange={setFilters} />
         {visible.length === 0
           ? <p className={styles.muted}>No clients match these filters.</p>
-          : <ClientsTable clients={visible} />}
+          : <ClientsTable clients={visible} onEdit={setEditing} onDelete={setDeleting} />}
       </>
     )
   }
@@ -75,13 +98,35 @@ export default function ClientsPage() {
           )}
         </div>
         {clients && (
-          <button className={styles.addButton} type="button" onClick={() => setAdding(true)}>
+          <button className={styles.addButton} type="button" onClick={() => setAdding(++addCount.current)}>
             Add client
           </button>
         )}
       </div>
       {renderContent()}
-      {adding && <AddClientDialog onClose={() => setAdding(false)} onCreated={handleCreated} />}
+      {adding && (
+        <ClientFormDialog
+          key={adding}
+          onClose={() => setAdding(null)}
+          onSaved={client => handleCreated(client, adding)}
+        />
+      )}
+      {editing && (
+        <ClientFormDialog
+          key={editing.id}
+          client={editing}
+          onClose={() => setEditing(null)}
+          onSaved={handleSaved}
+        />
+      )}
+      {deleting && (
+        <ConfirmDeleteDialog
+          key={deleting.id}
+          client={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </div>
   )
 }

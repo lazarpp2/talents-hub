@@ -52,11 +52,12 @@ after(() => {
   rmSync(tmpDir, { recursive: true, force: true })
 })
 
-async function call(method, { body, auth = true } = {}) {
+async function call(method, { body, auth = true, id } = {}) {
   const headers = {}
   if (body) headers['content-type'] = 'application/json'
   if (auth) headers.cookie = cookie
-  const res = await fetch(baseUrl, { method, headers, body: body && JSON.stringify(body) })
+  const url = id === undefined ? baseUrl : `${baseUrl}/${id}`
+  const res = await fetch(url, { method, headers, body: body && JSON.stringify(body) })
   return { status: res.status, body: await res.json() }
 }
 
@@ -173,4 +174,101 @@ test('a POST with no body returns 400', async () => {
   const res = await call('POST')
   assert.equal(res.status, 400)
   assert.deepEqual(res.body, { data: null, error: 'Username is required' })
+})
+
+const NOT_FOUND = { data: null, error: 'Client not found' }
+
+const stored = async id => (await call('GET')).body.data.find(client => client.id === id)
+
+test('PUT and DELETE without a cookie return 401 and change nothing', async () => {
+  const { data } = (await create()).body
+  const before = (await call('GET')).body.data
+  for (const res of [
+    await call('PUT', { id: data.id, body: { ...REQUIRED, username: 'intruder' }, auth: false }),
+    await call('DELETE', { id: data.id, auth: false }),
+  ]) {
+    assert.equal(res.status, 401)
+    assert.equal(res.body.data, null)
+  }
+  assert.deepEqual((await call('GET')).body.data, before)
+})
+
+test('PUT replaces the fields, keeps id and created_at, and GET shows the change', async () => {
+  const { data } = (await create()).body
+  // Backdated so a new updated_at is visible within the same second.
+  getDb()
+    .prepare("UPDATE clients SET created_at = '2020-01-01 00:00:00', updated_at = '2020-01-01 00:00:00' WHERE id = ?")
+    .run(data.id)
+  const replacement = {
+    username: 'shroud',
+    streamer: 'Mike',
+    telegram_contact: '@mike',
+    channel_url: 'https://twitch.tv/shroud',
+    instagram_url: 'https://instagram.com/shroud',
+    discord_url: 'https://discord.gg/shroud',
+    telegram_url: 'https://t.me/shroud',
+    deal_model: 'hybrid',
+    type: 'monthly',
+    crypto_brands: true,
+    payment_type: 'bank',
+    main_geo: 'CA',
+    other_geos: ['US', 'GB'],
+  }
+  const res = await call('PUT', { id: data.id, body: { ...replacement, id: 9999, created_at: 'x' } })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.error, null)
+
+  const { id, created_at, updated_at, ...fields } = res.body.data
+  assert.deepEqual(fields, replacement)
+  assert.equal(id, data.id)
+  assert.equal(created_at, '2020-01-01 00:00:00')
+  assert.notEqual(updated_at, '2020-01-01 00:00:00')
+  assert.deepEqual(await stored(data.id), res.body.data)
+})
+
+test('PUT that leaves out an optional link stores null', async () => {
+  const { data } = (await create({ instagram_url: 'https://instagram.com/ninja' })).body
+  const res = await call('PUT', { id: data.id, body: REQUIRED })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data.instagram_url, null)
+  assert.equal((await stored(data.id)).instagram_url, null)
+})
+
+test('PUT with an unsafe link returns 400 and leaves the row unchanged', async () => {
+  const { data } = (await create()).body
+  const res = await call('PUT', { id: data.id, body: { ...REQUIRED, channel_url: 'javascript:alert(1)' } })
+  assert.equal(res.status, 400)
+  assert.deepEqual(res.body, { data: null, error: 'Link to Channel is not a valid link' })
+  assert.deepEqual(await stored(data.id), data)
+})
+
+test('PUT and DELETE on an unknown or non-numeric id return 404', async () => {
+  const before = (await call('GET')).body.data
+  for (const id of [999999, 'abc']) {
+    for (const res of [await call('PUT', { id, body: REQUIRED }), await call('DELETE', { id })]) {
+      assert.equal(res.status, 404, String(id))
+      assert.deepEqual(res.body, NOT_FOUND)
+    }
+  }
+  assert.deepEqual((await call('GET')).body.data, before)
+})
+
+test('DELETE removes only that client, and a second DELETE returns 404', async () => {
+  const { data } = (await create()).body
+  const before = (await call('GET')).body.data
+
+  const res = await call('DELETE', { id: data.id })
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: { id: data.id }, error: null })
+  assert.deepEqual((await call('GET')).body.data, before.filter(client => client.id !== data.id))
+
+  const again = await call('DELETE', { id: data.id })
+  assert.equal(again.status, 404)
+  assert.deepEqual(again.body, NOT_FOUND)
+})
+
+test('a link that is over 500 characters once encoded returns 400', async () => {
+  const res = await create({ channel_url: `https://twitch.tv/${'я'.repeat(100)}` })
+  assert.equal(res.status, 400)
+  assert.deepEqual(res.body, { data: null, error: 'Link to Channel is not a valid link' })
 })

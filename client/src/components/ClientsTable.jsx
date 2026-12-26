@@ -1,4 +1,4 @@
-import { FaDiscord, FaInstagram, FaTelegram } from 'react-icons/fa6'
+import { FaDiscord, FaInstagram, FaPen, FaTelegram, FaTrash } from 'react-icons/fa6'
 import { CLIENT_TYPES, DEAL_MODELS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import CountryFlag from './CountryFlag.jsx'
 import styles from './ClientsTable.module.css'
@@ -32,7 +32,7 @@ function Socials({ client }) {
   )
 }
 
-export default function ClientsTable({ clients }) {
+export default function ClientsTable({ clients, onEdit, onDelete }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -65,7 +65,27 @@ export default function ClientsTable({ clients }) {
               </td>
               <td><Socials client={client} /></td>
               <td>
-                <button className={styles.button} type="button" disabled title="Coming soon">New Deal</button>
+                <div className={styles.actions}>
+                  <button className={styles.button} type="button" disabled title="Coming soon">New Deal</button>
+                  <button
+                    className={styles.iconButton}
+                    type="button"
+                    onClick={() => onEdit(client)}
+                    aria-label={`Edit ${client.username}`}
+                    title={`Edit ${client.username}`}
+                  >
+                    <FaPen aria-hidden="true" />
+                  </button>
+                  <button
+                    className={styles.iconButton}
+                    type="button"
+                    onClick={() => onDelete(client)}
+                    aria-label={`Delete ${client.username}`}
+                    title={`Delete ${client.username}`}
+                  >
+                    <FaTrash aria-hidden="true" />
+                  </button>
+                </div>
               </td>
             </tr>
           ))}

@@ -34,6 +34,17 @@ export function listClients() {
   return getDb().prepare('SELECT * FROM clients ORDER BY id DESC').all().map(toPublicClient)
 }
 
+// SQLite has no boolean or array type.
+const toColumns = value => ({
+  ...value,
+  crypto_brands: value.crypto_brands ? 1 : 0,
+  other_geos: JSON.stringify(value.other_geos),
+})
+
+function getClient(id) {
+  return toPublicClient(getDb().prepare('SELECT * FROM clients WHERE id = ?').get(id))
+}
+
 // Takes the value validateClient returned, never a raw request body.
 export function createClient(value) {
   const db = getDb()
@@ -47,12 +58,28 @@ export function createClient(value) {
          @telegram_url, @deal_model, @type, @crypto_brands, @payment_type, @main_geo, @other_geos
        )`,
     )
-    .run({
-      ...value,
-      crypto_brands: value.crypto_brands ? 1 : 0,
-      other_geos: JSON.stringify(value.other_geos),
-    })
-  return toPublicClient(db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid))
+    .run(toColumns(value))
+  return getClient(info.lastInsertRowid)
+}
+
+// Like createClient, takes a validated value. Returns null when no row has that id.
+export function updateClient(id, value) {
+  const info = getDb()
+    .prepare(
+      `UPDATE clients SET
+         username = @username, streamer = @streamer, telegram_contact = @telegram_contact,
+         channel_url = @channel_url, instagram_url = @instagram_url, discord_url = @discord_url,
+         telegram_url = @telegram_url, deal_model = @deal_model, type = @type,
+         crypto_brands = @crypto_brands, payment_type = @payment_type, main_geo = @main_geo,
+         other_geos = @other_geos, updated_at = datetime('now')
+       WHERE id = @id`,
+    )
+    .run({ ...toColumns(value), id })
+  return info.changes ? getClient(id) : null
+}
+
+export function deleteClient(id) {
+  return getDb().prepare('DELETE FROM clients WHERE id = ?').run(id).changes > 0
 }
 
 const isBlank = input =>
@@ -69,6 +96,8 @@ function normalizeLink(input) {
     const isWeb = url.protocol === 'http:' || url.protocol === 'https:'
     // A username or password means an email address was typed, or the real host is hidden.
     if (url.username || url.password) return null
+    // Encoding can lengthen a link. What is stored must pass this check again on edit.
+    if (url.href.length > MAX_LINK_LENGTH) return null
     return isWeb && url.hostname.includes('.') ? url.href : null
   } catch {
     return null

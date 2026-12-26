@@ -3,7 +3,7 @@ import { CLIENT_TYPES, DEAL_MODELS, PAYMENT_TYPES } from '../../../shared/client
 import { request } from '../lib/api.js'
 import { COUNTRIES } from '../lib/countries.js'
 import CountryMultiSelect from './CountryMultiSelect.jsx'
-import styles from './AddClientDialog.module.css'
+import styles from './ClientFormDialog.module.css'
 
 const EMPTY_FORM = {
   username: '',
@@ -28,10 +28,19 @@ const CRYPTO_OPTIONS = [
 
 const COUNTRY_OPTIONS = COUNTRIES.map(({ code, name }) => ({ value: code, label: `${name} (${code})` }))
 
-// The parent mounts this only while it is open.
-export default function AddClientDialog({ onClose, onCreated }) {
+// The saved client as form values: the inputs need strings, not null or a boolean.
+function toForm(client) {
+  const form = {}
+  for (const key of Object.keys(EMPTY_FORM)) form[key] = client[key] ?? ''
+  form.crypto_brands = client.crypto_brands ? 'yes' : 'no'
+  form.other_geos = [...client.other_geos]
+  return form
+}
+
+// Adds a client, or edits the one passed in. The parent mounts this only while it is open.
+export default function ClientFormDialog({ client, onClose, onSaved }) {
   const dialogRef = useRef(null)
-  const [form, setForm] = useState(EMPTY_FORM)
+  const [form, setForm] = useState(() => (client ? toForm(client) : EMPTY_FORM))
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
@@ -57,11 +66,11 @@ export default function AddClientDialog({ onClose, onCreated }) {
     setError('')
     setPending(true)
     try {
-      const client = await request('/api/clients', {
-        method: 'POST',
+      const saved = await request(client ? `/api/clients/${client.id}` : '/api/clients', {
+        method: client ? 'PUT' : 'POST',
         body: { ...form, crypto_brands: form.crypto_brands === 'yes' },
       })
-      onCreated(client)
+      onSaved(saved)
     } catch (err) {
       setError(err.message)
       setPending(false)
@@ -111,9 +120,13 @@ export default function AddClientDialog({ onClose, onCreated }) {
     )
   }
 
+  const title = client ? 'Edit client' : 'Add client'
+  const submitLabel = client ? 'Save changes' : 'Add client'
+  const pendingLabel = client ? 'Saving…' : 'Adding…'
+
   return (
-    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="add-client-title" onClose={onClose}>
-      <h2 id="add-client-title" className={styles.title}>Add client</h2>
+    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="client-form-title" onClose={onClose}>
+      <h2 id="client-form-title" className={styles.title}>{title}</h2>
       <form className={styles.form} onSubmit={handleSubmit} autoComplete="off">
         {textField('username', 'Username', { required: true, maxLength: 100, autoFocus: true })}
         {textField('streamer', 'Streamer', { required: true, maxLength: 100 })}
@@ -140,7 +153,7 @@ export default function AddClientDialog({ onClose, onCreated }) {
           {error && <p className={styles.error} role="alert">{error}</p>}
           <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
           <button className={styles.primary} type="submit" disabled={pending}>
-            {pending ? 'Adding…' : 'Add client'}
+            {pending ? pendingLabel : submitLabel}
           </button>
         </div>
       </form>

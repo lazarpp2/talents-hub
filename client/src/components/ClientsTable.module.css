@@ -68,6 +68,30 @@
   color: var(--text);
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  color: var(--text);
+}
+
 .button {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -84,7 +108,8 @@
 
 .link:focus-visible,
 .iconLink:focus-visible,
-.button:focus-visible {
+.button:focus-visible,
+.iconButton:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

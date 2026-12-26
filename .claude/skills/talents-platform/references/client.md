@@ -29,14 +29,17 @@ padding already applied. A new signed-in page needs a nested route and a `NavLin
 `filters` and `error`. **Filtering is done in the browser:** filters combine with AND and are never
 sent to the server. Its header row has the title and visible count on the left, and
 "Add client" on the right once the clients have loaded. A created client is put first in `clients`
-and the filters are reset so it shows; the list is not loaded again.
+and the filters are reset so it shows; the list is not loaded again. An edited client is replaced in
+place and a deleted one removed, keeping the order and filters. If no client then has the filtered
+country as its main GEO, the Country filter is reset to "All", as its option is gone.
 
 | File | What it does |
 |---|---|
-| `components/ClientsTable.jsx` | `{ clients }` as a `<table>` in its own horizontal scroll area. "New Deal" is disabled (coming soon) |
+| `components/ClientsTable.jsx` | `{ clients, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. Each row has edit and delete icon buttons. "New Deal" is disabled (coming soon) |
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
-| `components/AddClientDialog.jsx` | `{ onClose, onCreated }`: the form for `POST /api/clients`. Mounted only while open |
+| `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
+| `components/ConfirmDeleteDialog.jsx` | `{ client, onClose, onDeleted }`: confirms `DELETE /api/clients/:id`, then `onDeleted(id)`. Cancel is focused first. Mounted only while open |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
 
@@ -45,8 +48,9 @@ and the filters are reset so it shows; the list is not loaded again.
 
 ### Dialogs
 
-`AddClientDialog` is a native `<dialog>` opened with `showModal()`, with `onClose` on the element so
-Escape works. A click outside does not close it, which would lose what was typed.
+`ClientFormDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
+`onClose` on the element so Escape works. A click outside does not close them, which in the form
+would lose what was typed.
 
 - **StrictMode:** never call `close()` in the effect cleanup. The effect runs twice in development,
   and the close event would shut the dialog at once. Call `showModal()` only if it is not open.
