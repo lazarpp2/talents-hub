@@ -10,10 +10,14 @@
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
 - `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
+- `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients and brands.
+- `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
+- `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
+- `server/test/brands.test.js`: the brands routes and their validation.
 
 ## Schema: `users`
 
@@ -62,10 +66,33 @@ fields are `null`.
 
 ### Link rule
 
-Client links become clickable, so `validateClient` must never let `javascript:` or similar through.
+Client links and a brand's `base_url` become clickable, so `validateClient` and `validateBrand` must
+never let `javascript:` or similar through. The check is `normalizeLink` in `server/services/links.js`.
 Each link is trimmed, at most 500 characters (both as typed and as stored), and gets `https://` in front unless it already starts
 with `scheme://`. It must then parse with `new URL()`, use `http:` or `https:` and have a hostname
 containing a dot, with no username or password (so email addresses are rejected). `url.href` is stored. Any new link field must go through the same check.
+
+## Schema: `brands`
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `brand` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Duplicates allowed |
+| `base_url` | `TEXT NOT NULL` | Link (see the link rule) |
+| `aff_platform` | `TEXT` | Optional, up to 100 characters |
+| `api_token` | `TEXT` | Optional, up to 2000 characters. A third-party credential, stored as plain text |
+| `main_geos` | `TEXT NOT NULL` | JSON array of `COUNTRY_CODES`; an array in the API. At least one, no duplicates |
+| `telegram` | `TEXT` | Optional, up to 100 characters |
+| `financial_email` | `TEXT` | Optional email address, up to 254 characters |
+| `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `updateBrand` |
+
+There are no `CHECK` or `UNIQUE` constraints. Options are enforced by `validateBrand`.
+
+`toPublicBrand(row)` gives every column except `api_token`, and `null` for no row. Only
+`getBrandWithToken(id)` returns `api_token` (a string or `null`). Never log the token or put it in an
+error. Empty optional fields are `null`.
 
 ## Routes
 
@@ -82,13 +109,18 @@ Every API response is `{ data, error }`.
 | `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
 | `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | 401; 400 as for `POST`, checked before the id is looked up; 404 `Client not found` |
 | `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo | 401; 404 `Client not found` |
+| `GET /api/brands` | 200 `data:` every brand, newest first, without `api_token`. No query parameters | 401 |
+| `GET /api/brands/:id` | 200 `data:` the brand with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Brand not found` |
+| `POST /api/brands` brand fields | 201 `data:` the new brand, without `api_token` | 401; 400 with the message for the first invalid field |
+| `PUT /api/brands/:id` brand fields | 200 `data:` the updated brand, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Brand not found` |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
   The 429 body is `{ data: null, error }`. `app.set('trust proxy', 1)` assumes one proxy (nginx).
 - Every login failure past input validation returns the same 401: unknown email, inactive account,
   wrong password or wrong setup code.
-- An `:id` that is not all digits gets the same 404 `Client not found`.
+- An `:id` that is not all digits gets the same 404 `Client not found` or `Brand not found`.
+- Only `GET /api/brands/:id` returns `api_token`. There is no `DELETE` route for brands.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
 - Non-API requests get static files from `dist/`, then `index.html` (SPA fallback).
 

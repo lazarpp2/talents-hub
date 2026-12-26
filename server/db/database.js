@@ -46,6 +46,21 @@ export function getDb() {
         other_geos       TEXT NOT NULL DEFAULT '[]',
         created_at       TEXT DEFAULT (datetime('now')),
         updated_at       TEXT DEFAULT (datetime('now'))
+      );
+
+      -- api_token is a third-party credential: only GET /api/brands/:id returns it.
+      CREATE TABLE IF NOT EXISTS brands (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        brand           TEXT NOT NULL,
+        base_url        TEXT NOT NULL,
+        aff_platform    TEXT,
+        api_token       TEXT,
+        main_geos       TEXT NOT NULL,
+        telegram        TEXT,
+        financial_email TEXT,
+        payment_type    TEXT NOT NULL,
+        created_at      TEXT DEFAULT (datetime('now')),
+        updated_at      TEXT DEFAULT (datetime('now'))
       )
     `)
   }

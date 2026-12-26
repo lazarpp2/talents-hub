@@ -11,6 +11,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/set-password` | `SetPasswordPage.jsx` | First-login password. A signed-in user goes to `/app` |
 | `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
 | `/app/clients` | `ClientsPage.jsx` | Clients table with filters |
+| `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `*` | | Redirects to `/` |
 
 `ProtectedRoute` (in `App.jsx`) renders nothing while loading and redirects to `/login` without a
@@ -48,7 +49,7 @@ country as its main GEO, the Country filter is reset to "All", as its option is 
 
 ### Dialogs
 
-`ClientFormDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
+`ClientFormDialog`, `BrandFormDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
 `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
@@ -57,6 +58,24 @@ would lose what was typed.
 - **Centering:** `index.css` resets every margin, so the dialog needs `margin: auto`.
 - **Links:** use `type="text"` with `inputMode="url"`. `type="url"` rejects links without `https://`,
   which the server accepts.
+
+## Brands page
+
+`BrandsPage` follows `ClientsPage`, without delete. It loads `GET /api/brands` once on mount and
+owns `brands` (`null` until loaded), `filters` and `error`. Filtering is done in the browser with
+AND: the search is a trimmed, case-insensitive substring of the brand name, Main GEO matches any of
+`main_geos`, and Payment Type matches exactly. A created brand is put first and the filters are
+reset; a saved one is replaced in place. If no brand then has the filtered GEO, that filter is reset.
+
+| File | What it does |
+|---|---|
+| `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs and Telegram. The eye button calls `onView(brand)` |
+| `components/BrandFilters.jsx` | `{ brands, filters, onChange }`: Search, Main GEO (those in use), Payment Type, Clear filters. Exports `EMPTY_FILTERS` |
+| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing |
+
+The details dialog first loads `GET /api/brands/:id`, because the list has no `api_token`. The form
+is not shown until that succeeds: `PUT` replaces the whole brand, so saving a form built from the
+list item would erase the token.
 
 ## Auth context (`hooks/useAuth.jsx`)
 

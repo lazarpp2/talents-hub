@@ -3,8 +3,8 @@
 Live at `talants-hub.com`. Express 5, better-sqlite3 and JWT cookies in `server/`; React 18, Vite 6
 and CSS Modules in `client/`, built into `dist/` by `npm run build` and served on port 3002.
 `/` is a "coming soon" page, `/login` is admin sign-in (first login continues to `/set-password`),
-and `/app` is the signed-in area, with a placeholder dashboard and a Clients page. The wider product
-is not defined yet.
+and `/app` is the signed-in area, with a placeholder dashboard, a Clients page and a Brands page.
+The wider product is not defined yet.
 
 ## Start here
 

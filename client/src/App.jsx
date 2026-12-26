@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout.jsx'
 import { AuthProvider, useAuth } from './hooks/useAuth.jsx'
+import BrandsPage from './pages/BrandsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
@@ -25,6 +26,7 @@ export default function App() {
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsPage />} />
+            <Route path="brands" element={<BrandsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
