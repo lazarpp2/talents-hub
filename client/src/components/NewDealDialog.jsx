@@ -170,7 +170,7 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
             id="deal-brand_id"
             className={styles.input}
             value={form.brand_id}
-            onChange={e => set('brand_id', e.target.value)}
+            onChange={e => chooseBrand(e.target.value)}
             required
             autoFocus
           >
@@ -213,6 +213,13 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
         {tokenField()}
       </>
     )
+  }
+
+  // The deal starts with its brand's Base URL. Another brand replaces it, even if edited:
+  // the old link belongs to the old brand.
+  function chooseBrand(id) {
+    const { base_url } = brands.find(brand => String(brand.id) === id)
+    setForm(current => ({ ...current, brand_id: id, base_url }))
   }
 
   function chooseRecipient(value) {

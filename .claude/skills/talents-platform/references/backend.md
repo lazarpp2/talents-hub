@@ -147,7 +147,7 @@ A deal links one client to one brand.
 | `fix_fee` | `REAL` | Optional, same limits as `cpa` |
 | `streams_committed` | `INTEGER` | Optional, 0 to 1000000 |
 | `description` | `TEXT` | "KPI / Description". Optional, up to 255 characters |
-| `base_url` | `TEXT` | Optional link (see the link rule). Separate from the brand's |
+| `base_url` | `TEXT` | Optional link (see the link rule). The New Deal dialog fills it from the brand's, but it is stored separately, so editing the brand does not change its deals |
 | `api_token` | `TEXT` | Optional, up to 2000 characters. A third-party credential, stored as plain text. Separate from the brand's |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
