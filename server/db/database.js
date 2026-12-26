@@ -21,6 +21,11 @@ function addDealColumns(database) {
   if (!existing.has('payment_recipient')) {
     database.exec('ALTER TABLE deals ADD COLUMN payment_recipient TEXT')
   }
+  if (!existing.has('payment_method_id')) {
+    database.exec(
+      'ALTER TABLE deals ADD COLUMN payment_method_id INTEGER REFERENCES client_payment_methods(id)',
+    )
+  }
 }
 
 export function getDb() {

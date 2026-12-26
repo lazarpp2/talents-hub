@@ -163,6 +163,19 @@
   outline-offset: 2px;
 }
 
+.paymentMethod {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.methodSummary {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .loading {
   margin-right: auto;
   font-size: 14px;

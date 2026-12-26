@@ -9,6 +9,7 @@ import {
   validatePaymentMethod,
 } from '../services/clientPaymentMethods.service.js'
 import { getClient } from '../services/clients.service.js'
+import { paymentMethodHasDeals } from '../services/deals.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
 // mergeParams: :clientId is part of the mount path in app.js.
@@ -55,8 +56,16 @@ router.put('/:id', (req, res) => {
 })
 
 router.delete('/:id', (req, res) => {
+  const clientId = Number(req.params.clientId)
   const id = Number(req.params.id)
-  if (!deletePaymentMethod(Number(req.params.clientId), id)) return notFound(res)
+  if (!getPaymentMethod(clientId, id)) return notFound(res)
+  // Checked first: the deals foreign key would otherwise throw and surface as a 500.
+  if (paymentMethodHasDeals(id)) {
+    return res
+      .status(409)
+      .json({ data: null, error: 'A deal uses this payment method. Delete the deal first.' })
+  }
+  if (!deletePaymentMethod(clientId, id)) return notFound(res)
   return res.json({ data: { id }, error: null })
 })
 

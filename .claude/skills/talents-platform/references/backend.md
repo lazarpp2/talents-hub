@@ -16,7 +16,7 @@
 - `server/services/text.js`: `optionalText`, the check for optional text on brands and deals.
 - `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
 - `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
-- `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `clientHasDeals` and `validateDeal`.
+- `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `clientHasDeals`, `paymentMethodHasDeals` and `validateDeal`.
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
@@ -29,7 +29,7 @@
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes and their validation.
-- `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client delete guard.
+- `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client and payment method delete guards.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -147,14 +147,20 @@ A deal links one client to one brand.
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `payment_recipient` | `TEXT` | A `PAYMENT_RECIPIENTS` value, `talents` or `streamer`. Required for new deals; `NULL` on deals created before the column existed |
+| `payment_method_id` | `INTEGER REFERENCES client_payment_methods(id)` | Required when `payment_recipient` is `streamer`, and must belong to the deal's client; `NULL` otherwise and on older deals |
 
-`getDb()` adds `payment_recipient` with `ALTER TABLE`; it is not in the `CREATE TABLE` statement.
+`getDb()` adds `payment_recipient` and `payment_method_id` with `ALTER TABLE`; they are not in the
+`CREATE TABLE` statement.
 
 There are no `CHECK` or `UNIQUE` constraints. The limits are enforced by `validateDeal`, which takes
 only JSON numbers in the numeric fields. An empty field is `null`; `0` is kept.
 
 `toPublicDeal(row)` never gives `api_token`, and gives `null` for no row. Only `getDealWithToken(id)`
 returns it (a string or `null`). Never log the token or put it in an error.
+
+`getDealWithToken` also returns `payment_method`, the full public payment method, or `null` when the
+deal has none. `toPublicDeal` never gives it. It is read live, not copied onto the deal, so editing a
+payment method changes what its deals show.
 
 A deal also has `username`, `streamer` and `main_geo` from its client and `brand`, the brand's name.
 They are read through a `JOIN`, not stored, so a rename shows on the client's or brand's deals.
@@ -235,7 +241,8 @@ for crypto, and `iban` for bank. `company`, `address` and `tax_id` are optional.
 `toPublicPaymentMethod(row)` gives `{ id, client_id, type, created_at, updated_at }` and the fields of
 that type only, and `null` for no row. Never log these values or put them in an error.
 
-Deleting a client deletes its payment methods (the cascade).
+Deleting a client deletes its payment methods (the cascade). A method used by a deal cannot be
+deleted.
 
 ## Routes
 
@@ -257,13 +264,13 @@ Every API response is `{ data, error }`.
 | `GET /api/clients/:clientId/payment-methods` | 200 `data:` the client's payment methods, newest first, sent with `Cache-Control: no-store` | 401; 404 `Client not found` |
 | `POST /api/clients/:clientId/payment-methods` `{ type, ...fields }` | 201 `data:` the new method | 401; 404 `Client not found`; 400 `Choose Crypto or Bank`, or the message for the first invalid or missing field |
 | `PUT /api/clients/:clientId/payment-methods/:id` fields of the stored type | 200 `data:` the updated method. Replaces every field of its type; a `type` in the body is ignored | 401; 404 `Client not found` or `Payment method not found`; 400 as for `POST`, checked after the id is looked up |
-| `DELETE /api/clients/:clientId/payment-methods/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Client not found` or `Payment method not found` |
+| `DELETE /api/clients/:clientId/payment-methods/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Client not found` or `Payment method not found`; 409 `A deal uses this payment method. Delete the deal first.` |
 | `GET /api/brands` | 200 `data:` every brand, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/brands/:id` | 200 `data:` the brand with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Brand not found` |
 | `POST /api/brands` brand fields | 201 `data:` the new brand, without `api_token` | 401; 400 with the message for the first invalid field |
 | `PUT /api/brands/:id` brand fields | 200 `data:` the updated brand, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Brand not found` |
 | `GET /api/deals` | 200 `data:` every deal, newest first, without `api_token`. No query parameters | 401 |
-| `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
+| `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`) and `payment_method` (the method or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |

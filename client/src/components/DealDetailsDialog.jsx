@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
-import { PAYMENT_RECIPIENTS, labelFor } from '../../../shared/clientOptions.js'
+import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { formatNumber, formatPercent } from '../lib/deals.js'
+import { BANK_FIELDS, CRYPTO_FIELDS } from '../lib/paymentFields.js'
 import CountryFlag from './CountryFlag.jsx'
 import styles from './DealDetailsDialog.module.css'
 
@@ -102,6 +103,21 @@ export default function DealDetailsDialog({ deal, onClose }) {
               <Item label="Payment Recipient">
                 {labelFor(PAYMENT_RECIPIENTS, details.payment_recipient)}
               </Item>
+              {details.payment_recipient === 'streamer' && (
+                <Item label="Payment Method">
+                  {details.payment_method && labelFor(PAYMENT_TYPES, details.payment_method.type)}
+                </Item>
+              )}
+              {details.payment_method &&
+                (details.payment_method.type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS).map(field => (
+                  <Item
+                    key={field.name}
+                    label={field.label}
+                    className={field.multiline ? `${styles.wide} ${styles.preWrap}` : undefined}
+                  >
+                    {details.payment_method[field.name]}
+                  </Item>
+                ))}
             </dl>
           </section>
         </>

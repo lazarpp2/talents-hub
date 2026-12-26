@@ -42,6 +42,7 @@ const { app } = await import('../app.js')
 const { getDb } = await import('../db/database.js')
 const { createClient, updateClient, validateClient } = await import('../services/clients.service.js')
 const { createBrand, updateBrand, validateBrand } = await import('../services/brands.service.js')
+const { createPaymentMethod } = await import('../services/clientPaymentMethods.service.js')
 
 const CLIENT = {
   username: 'ninja',
@@ -76,6 +77,7 @@ let origin
 let cookie
 let REQUIRED
 let FULL
+let METHOD
 
 before(async () => {
   const { lastInsertRowid } = getDb()
@@ -88,10 +90,17 @@ before(async () => {
   REQUIRED = {
     client_id: createClient(validateClient(CLIENT).value).id,
     brand_id: createBrand(validateBrand(BRAND).value).id,
-    payment_recipient: 'streamer',
+    payment_recipient: 'talents',
   }
+  METHOD = createPaymentMethod(REQUIRED.client_id, 'crypto', {
+    currency: 'USDT',
+    wallet: 'TXyz123AbC',
+    network: 'TRC20',
+  })
   FULL = {
     ...REQUIRED,
+    payment_recipient: 'streamer',
+    payment_method_id: METHOD.id,
     cpa: 150.25,
     rs_percent: 40,
     fix_fee: 1000,
@@ -137,13 +146,15 @@ const allRows = () => getDb().prepare('SELECT * FROM deals ORDER BY id').all()
 
 const NOT_FOUND = { data: null, error: 'Deal not found' }
 
-test('the migration keeps the existing deal and adds payment_recipient', () => {
+test('the migration keeps the existing deal and adds the payment columns', () => {
   const columns = getDb().pragma('table_info(deals)').map(column => column.name)
   assert.ok(columns.includes('payment_recipient'))
+  assert.ok(columns.includes('payment_method_id'))
   const [row, ...rest] = allRows()
   assert.equal(rest.length, 0)
   assert.equal(row.cpa, 50)
   assert.equal(row.payment_recipient, null)
+  assert.equal(row.payment_method_id, null)
   getDb().prepare('DELETE FROM deals').run()
 })
 
@@ -169,7 +180,7 @@ test('GET with no deals returns an empty list', async () => {
   assert.deepEqual(res.body, { data: [], error: null })
 })
 
-test('a full POST returns every field except api_token, which only GET /:id gives', async () => {
+test('a full POST returns every field except api_token, which GET /:id adds with payment_method', async () => {
   const res = await call('POST', { body: FULL })
   assert.equal(res.status, 201)
   assert.equal(res.body.error, null)
@@ -188,11 +199,16 @@ test('a full POST returns every field except api_token, which only GET /:id give
   const list = await call('GET')
   assert.deepEqual(list.body.data, [res.body.data])
   assert.ok(!('api_token' in list.body.data[0]))
+  assert.ok(!('payment_method' in res.body.data))
+  assert.ok(!('payment_method' in list.body.data[0]))
 
   const one = await call('GET', { id })
   assert.equal(one.status, 200)
   assert.equal(one.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(one.body, { data: { ...res.body.data, api_token }, error: null })
+  assert.deepEqual(one.body, {
+    data: { ...res.body.data, api_token, payment_method: METHOD },
+    error: null,
+  })
 })
 
 test('only the required fields gives null optionals', async () => {
@@ -204,13 +220,19 @@ test('only the required fields gives null optionals', async () => {
 
 test('each payment recipient is accepted and returned', async () => {
   for (const payment_recipient of ['talents', 'streamer']) {
-    const res = await create({ payment_recipient })
+    const res = await create({ payment_recipient, payment_method_id: METHOD.id })
+    const methodId = payment_recipient === 'streamer' ? METHOD.id : null
     assert.equal(res.status, 201)
     assert.equal(res.body.data.payment_recipient, payment_recipient)
+    assert.equal(res.body.data.payment_method_id, methodId)
     const { id } = res.body.data
     const listed = (await call('GET')).body.data.find(deal => deal.id === id)
     assert.equal(listed.payment_recipient, payment_recipient)
-    assert.equal((await call('GET', { id })).body.data.payment_recipient, payment_recipient)
+    assert.equal(listed.payment_method_id, methodId)
+    const one = (await call('GET', { id })).body.data
+    assert.equal(one.payment_recipient, payment_recipient)
+    assert.equal(one.payment_method_id, methodId)
+    assert.deepEqual(one.payment_method, methodId === null ? null : METHOD)
   }
 })
 
@@ -218,6 +240,57 @@ test('a missing or unknown payment recipient is rejected', async () => {
   for (const payment_recipient of [undefined, null, '', 'brand', 'Talents', 1, ['talents']]) {
     await assertRejected({ payment_recipient }, 'Choose who receives the payment')
   }
+})
+
+test('a streamer deal needs a payment method of its client', async () => {
+  const payment_recipient = 'streamer'
+  for (const payment_method_id of [undefined, null, 1.5, String(METHOD.id)]) {
+    await assertRejected({ payment_recipient, payment_method_id }, 'Choose how the streamer is paid')
+  }
+
+  const other = createClient(validateClient(CLIENT).value)
+  const othersMethod = createPaymentMethod(other.id, 'bank', { iban: 'GB82WEST12345698765432' })
+  for (const payment_method_id of [999999, othersMethod.id]) {
+    await assertRejected({ payment_recipient, payment_method_id }, 'Payment method not found')
+  }
+  assert.equal((await call('DELETE', { resource: 'clients', id: other.id })).status, 200)
+})
+
+test('a payment method with a deal cannot be deleted until the deal is', async () => {
+  const method = createPaymentMethod(REQUIRED.client_id, 'crypto', {
+    currency: 'BTC',
+    wallet: 'bc1qExample',
+    network: 'Bitcoin',
+  })
+  const other = createClient(validateClient(CLIENT).value)
+  const { data } = (
+    await create({ payment_recipient: 'streamer', payment_method_id: method.id })
+  ).body
+  const resource = `clients/${REQUIRED.client_id}/payment-methods`
+  const methodRow = () =>
+    getDb().prepare('SELECT * FROM client_payment_methods WHERE id = ?').get(method.id)
+
+  const refused = await call('DELETE', { resource, id: method.id })
+  assert.equal(refused.status, 409)
+  assert.deepEqual(refused.body, {
+    data: null,
+    error: 'A deal uses this payment method. Delete the deal first.',
+  })
+  assert.ok(methodRow())
+
+  const elsewhere = await call('DELETE', {
+    resource: `clients/${other.id}/payment-methods`,
+    id: method.id,
+  })
+  assert.equal(elsewhere.status, 404)
+  assert.deepEqual(elsewhere.body, { data: null, error: 'Payment method not found' })
+
+  assert.equal((await call('DELETE', { id: data.id })).status, 200)
+  const res = await call('DELETE', { resource, id: method.id })
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: { id: method.id }, error: null })
+  assert.equal(methodRow(), undefined)
+  assert.equal((await call('DELETE', { resource: 'clients', id: other.id })).status, 200)
 })
 
 test('0 is stored as 0, not null', async () => {

@@ -10,3 +10,11 @@ export const BANK_FIELDS = [
   { name: 'address', label: 'Address', maxLength: 255, multiline: true },
   { name: 'tax_id', label: 'TAX ID', maxLength: 100 },
 ]
+
+// One line naming a saved payment method. The wallet and IBAN are never shortened.
+export function paymentMethodSummary(method) {
+  const parts = method.type === 'crypto'
+    ? [method.currency, method.network, method.wallet]
+    : [method.company, method.iban]
+  return parts.filter(part => part !== null).join(' · ')
+}

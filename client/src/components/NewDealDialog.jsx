@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
 import { Link } from 'react-router-dom'
-import { PAYMENT_RECIPIENTS } from '../../../shared/clientOptions.js'
+import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
+import { paymentMethodSummary } from '../lib/paymentFields.js'
+import PaymentMethodPickerDialog from './PaymentMethodPickerDialog.jsx'
 import styles from './NewDealDialog.module.css'
 
 const EMPTY_FORM = {
@@ -40,6 +42,9 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
   const [showToken, setShowToken] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  // How the streamer is paid, or null. Kept while Talents is selected.
+  const [paymentMethod, setPaymentMethod] = useState(null)
+  const [picking, setPicking] = useState(false)
 
   // No close() in a cleanup: StrictMode runs effects twice, and the close event
   // from the first cleanup would call onClose and shut the dialog at once.
@@ -76,6 +81,10 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
       setStep(current => current + 1)
       return
     }
+    if (form.payment_recipient === 'streamer' && paymentMethod === null) {
+      setPicking(true)
+      return
+    }
     setError('')
     setPending(true)
     try {
@@ -92,6 +101,7 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
           base_url: form.base_url,
           api_token: form.api_token,
           payment_recipient: form.payment_recipient,
+          payment_method_id: form.payment_recipient === 'streamer' ? paymentMethod.id : null,
         },
       })
       // The ref is empty once the dialog is cancelled, which must not move the user.
@@ -205,25 +215,59 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
     )
   }
 
+  function chooseRecipient(value) {
+    set('payment_recipient', value)
+    if (value === 'streamer') setPicking(true)
+  }
+
+  // A server error about the previous method, such as a deleted one, no longer applies.
+  function choosePaymentMethod(method) {
+    setPaymentMethod(method)
+    setError('')
+  }
+
+  function paymentMethodRow() {
+    return (
+      <div className={`${styles.paymentMethod} ${styles.wide}`}>
+        {paymentMethod ? (
+          <div className={styles.field}>
+            <span className={styles.label}>Payment method</span>
+            <span className={styles.methodSummary}>
+              {labelFor(PAYMENT_TYPES, paymentMethod.type)} · {paymentMethodSummary(paymentMethod)}
+            </span>
+          </div>
+        ) : (
+          <p className={styles.loading}>No payment method chosen.</p>
+        )}
+        <button className={styles.button} type="button" onClick={() => setPicking(true)}>
+          {paymentMethod ? 'Change' : 'Choose payment method'}
+        </button>
+      </div>
+    )
+  }
+
   function paymentFields() {
     return (
-      <fieldset className={`${styles.recipients} ${styles.wide}`}>
-        <legend className={styles.label}>Who receives the payment? *</legend>
-        {PAYMENT_RECIPIENTS.map((option, index) => (
-          <label key={option.value} className={styles.recipient}>
-            <input
-              type="radio"
-              name="payment_recipient"
-              value={option.value}
-              checked={form.payment_recipient === option.value}
-              onChange={() => set('payment_recipient', option.value)}
-              required
-              autoFocus={index === 0}
-            />
-            {option.label}
-          </label>
-        ))}
-      </fieldset>
+      <>
+        <fieldset className={`${styles.recipients} ${styles.wide}`}>
+          <legend className={styles.label}>Who receives the payment? *</legend>
+          {PAYMENT_RECIPIENTS.map((option, index) => (
+            <label key={option.value} className={styles.recipient}>
+              <input
+                type="radio"
+                name="payment_recipient"
+                value={option.value}
+                checked={form.payment_recipient === option.value}
+                onChange={() => chooseRecipient(option.value)}
+                required
+                autoFocus={index === 0}
+              />
+              {option.label}
+            </label>
+          ))}
+        </fieldset>
+        {form.payment_recipient === 'streamer' && paymentMethodRow()}
+      </>
     )
   }
 
@@ -305,11 +349,22 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
     )
   }
 
+  // The picker is next to this dialog, not inside it: React passes its close event on to parents.
   return (
-    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="new-deal-title" onClose={onClose}>
-      <h2 id="new-deal-title" className={styles.title}>New Deal</h2>
-      <p className={styles.subtitle}>{client.username} ({client.streamer})</p>
-      {renderContent()}
-    </dialog>
+    <>
+      <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="new-deal-title" onClose={onClose}>
+        <h2 id="new-deal-title" className={styles.title}>New Deal</h2>
+        <p className={styles.subtitle}>{client.username} ({client.streamer})</p>
+        {renderContent()}
+      </dialog>
+      {picking && (
+        <PaymentMethodPickerDialog
+          client={client}
+          selected={paymentMethod}
+          onClose={() => setPicking(false)}
+          onChoose={choosePaymentMethod}
+        />
+      )}
+    </>
   )
 }

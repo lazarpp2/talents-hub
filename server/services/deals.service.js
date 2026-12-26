@@ -1,5 +1,6 @@
 import { getDb } from '../db/database.js'
 import { PAYMENT_RECIPIENTS } from '../../shared/clientOptions.js'
+import { getPaymentMethod } from './clientPaymentMethods.service.js'
 import { isBlank, normalizeLink } from './links.js'
 import { optionalText } from './text.js'
 
@@ -9,8 +10,9 @@ const MAX_AMOUNT = 1000000000
 const MAX_PERCENT = 100
 const MAX_STREAMS = 1000000
 
-// api_token is left out on purpose: it is a third-party credential, so lists and write
-// responses must not carry it. Only getDealWithToken adds it.
+// api_token and payment_method are left out on purpose: one is a third-party credential and the
+// other the client's payment details, so lists and write responses must not carry them. Only
+// getDealWithToken adds them.
 export function toPublicDeal(row) {
   if (!row) return null
   return {
@@ -28,6 +30,7 @@ export function toPublicDeal(row) {
     description: row.description,
     base_url: row.base_url,
     payment_recipient: row.payment_recipient,
+    payment_method_id: row.payment_method_id,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -49,7 +52,13 @@ const getRow = id => getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(i
 
 export function getDealWithToken(id) {
   const row = getRow(id)
-  return row ? { ...toPublicDeal(row), api_token: row.api_token } : null
+  if (!row) return null
+  return {
+    ...toPublicDeal(row),
+    api_token: row.api_token,
+    payment_method:
+      row.payment_method_id === null ? null : getPaymentMethod(row.client_id, row.payment_method_id),
+  }
 }
 
 // Takes the value validateDeal returned, never a raw request body.
@@ -58,10 +67,10 @@ export function createDeal(value) {
     .prepare(
       `INSERT INTO deals (
          client_id, brand_id, cpa, rs_percent, fix_fee, streams_committed, description,
-         base_url, api_token, payment_recipient
+         base_url, api_token, payment_recipient, payment_method_id
        ) VALUES (
          @client_id, @brand_id, @cpa, @rs_percent, @fix_fee, @streams_committed, @description,
-         @base_url, @api_token, @payment_recipient
+         @base_url, @api_token, @payment_recipient, @payment_method_id
        )`,
     )
     .run(value)
@@ -74,6 +83,10 @@ export function deleteDeal(id) {
 
 export function clientHasDeals(clientId) {
   return Boolean(getDb().prepare('SELECT 1 FROM deals WHERE client_id = ?').get(clientId))
+}
+
+export function paymentMethodHasDeals(id) {
+  return Boolean(getDb().prepare('SELECT 1 FROM deals WHERE payment_method_id = ?').get(id))
 }
 
 const isAmount = n =>
@@ -127,6 +140,14 @@ export function validateDeal(body) {
     return { error: 'Choose who receives the payment' }
   }
   value.payment_recipient = input.payment_recipient
+
+  value.payment_method_id = null
+  if (value.payment_recipient === 'streamer') {
+    const id = input.payment_method_id
+    if (!Number.isSafeInteger(id)) return { error: 'Choose how the streamer is paid' }
+    if (!getPaymentMethod(value.client_id, id)) return { error: 'Payment method not found' }
+    value.payment_method_id = id
+  }
 
   return { value }
 }
