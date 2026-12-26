@@ -8,6 +8,7 @@ import dealsRoutes from './routes/deals.routes.js'
 import managersRoutes from './routes/managers.routes.js'
 import affPlatformsRoutes from './routes/affPlatforms.routes.js'
 import paymentDetailsRoutes from './routes/paymentDetails.routes.js'
+import clientPaymentMethodsRoutes from './routes/clientPaymentMethods.routes.js'
 
 const distDir = fileURLToPath(new URL('../dist', import.meta.url))
 
@@ -24,6 +25,7 @@ app.use(cookieParser())
 app.get('/api/health', (_req, res) => res.json({ data: { ok: true }, error: null }))
 
 app.use('/api/auth', authRoutes)
+app.use('/api/clients/:clientId/payment-methods', clientPaymentMethodsRoutes)
 app.use('/api/clients', clientsRoutes)
 app.use('/api/brands', brandsRoutes)
 app.use('/api/deals', dealsRoutes)

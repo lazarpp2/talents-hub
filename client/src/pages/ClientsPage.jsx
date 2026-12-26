@@ -147,7 +147,7 @@ export default function ClientsPage() {
           onClose={() => setDeleting(null)}
           onDeleted={() => handleDeleted(deleting.id)}
         >
-          Delete {deleting.username} ({deleting.streamer})? This cannot be undone.
+          Delete {deleting.username} ({deleting.streamer})? Their payment details are deleted too. This cannot be undone.
         </ConfirmDeleteDialog>
       )}
     </div>

@@ -10,6 +10,8 @@
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
 - `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
+- `server/services/clientPaymentMethods.service.js`: client payment method queries, `toPublicPaymentMethod` and `validatePaymentMethod`.
+- `server/routes/clientPaymentMethods.routes.js`: the `/api/clients/:clientId/payment-methods` routes, all behind `requireAuth`.
 - `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients, brands, deals and Aff Platforms.
 - `server/services/text.js`: `optionalText`, the check for optional text on brands and deals.
 - `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
@@ -31,6 +33,7 @@
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
+- `server/test/clientPaymentMethods.test.js`: the client payment method routes, their validation and the client delete cascade.
 - `server/test/invite.test.js`: redeeming an invite link, through to the manager's first password and sign-in.
 
 ## Schema: `users`
@@ -202,6 +205,35 @@ typed; spaces are removed and it is uppercased, and it must then be two letters,
 The API gives `{ crypto: { currency, wallet, network }, bank: { company, iban, address, tax_id } }`,
 with `null` for every field not yet saved. Never log these values or put them in an error.
 
+## Schema: `client_payment_methods`
+
+How a client is paid. A client can have any number of these, of either type. Separate from
+`payment_details`, which is the business's own, and from `clients.payment_type`.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `client_id` | `INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE` | Indexed |
+| `type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value. Never changes |
+| `currency` | `TEXT` | Crypto |
+| `wallet` | `TEXT` | Crypto |
+| `network` | `TEXT` | Crypto |
+| `company` | `TEXT` | Bank |
+| `iban` | `TEXT` | Bank |
+| `address` | `TEXT` | Bank |
+| `tax_id` | `TEXT` | Bank |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `updatePaymentMethod` |
+
+Only the columns of the row's own type are filled in; the rest are `NULL`. `validatePaymentMethod`
+applies the `validateCrypto` or `validateBank` limits, then requires `currency`, `wallet` and `network`
+for crypto, and `iban` for bank. `company`, `address` and `tax_id` are optional.
+
+`toPublicPaymentMethod(row)` gives `{ id, client_id, type, created_at, updated_at }` and the fields of
+that type only, and `null` for no row. Never log these values or put them in an error.
+
+Deleting a client deletes its payment methods (the cascade).
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -215,9 +247,14 @@ Every API response is `{ data, error }`.
 | `GET /api/auth/me` | 200 `data:` user, or `null` when there is no valid session (not an error) | |
 | `POST /api/auth/logout` | 200 `{ data: null, error: null }`, both cookies cleared | |
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
+| `GET /api/clients/:id` | 200 `data:` the client | 401; 404 `Client not found` |
 | `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field |
 | `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | 401; 400 as for `POST`, checked before the id is looked up; 404 `Client not found` |
-| `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo | 401; 404 `Client not found`; 409 `This client has deals. Delete them first.` |
+| `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo. Also deletes the client's payment methods | 401; 404 `Client not found`; 409 `This client has deals. Delete them first.` |
+| `GET /api/clients/:clientId/payment-methods` | 200 `data:` the client's payment methods, newest first, sent with `Cache-Control: no-store` | 401; 404 `Client not found` |
+| `POST /api/clients/:clientId/payment-methods` `{ type, ...fields }` | 201 `data:` the new method | 401; 404 `Client not found`; 400 `Choose Crypto or Bank`, or the message for the first invalid or missing field |
+| `PUT /api/clients/:clientId/payment-methods/:id` fields of the stored type | 200 `data:` the updated method. Replaces every field of its type; a `type` in the body is ignored | 401; 404 `Client not found` or `Payment method not found`; 400 as for `POST`, checked after the id is looked up |
+| `DELETE /api/clients/:clientId/payment-methods/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Client not found` or `Payment method not found` |
 | `GET /api/brands` | 200 `data:` every brand, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/brands/:id` | 200 `data:` the brand with `api_token` (string or `null`), sent with `Cache-Control: no-store` | 401; 404 `Brand not found` |
 | `POST /api/brands` brand fields | 201 `data:` the new brand, without `api_token` | 401; 400 with the message for the first invalid field |

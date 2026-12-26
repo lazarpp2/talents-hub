@@ -4,7 +4,7 @@ Live at `talants-hub.com`. Express 5, better-sqlite3 and JWT cookies in `server/
 and CSS Modules in `client/`, built into `dist/` by `npm run build` and served on port 3002.
 `/` is a "coming soon" page, `/login` is sign-in for the admin and managers (first login continues to `/set-password`),
 `/invite` is where an invited manager accepts their link and chooses a password, and `/app` is the
-signed-in area, with a placeholder dashboard, a Clients page, a Brands page, a Deals page and an
+signed-in area, with a placeholder dashboard, a Clients page with client profiles (details and payment details), a Brands page, a Deals page and an
 admin-only Configurations section (Managers, Aff Systems, where Aff Platforms are added, and Payment
 Details, the business's own crypto and bank details). The wider product is not defined yet.
 

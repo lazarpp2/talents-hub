@@ -110,7 +110,25 @@ export function getDb() {
         bank_tax_id     TEXT,
         created_at      TEXT DEFAULT (datetime('now')),
         updated_at      TEXT DEFAULT (datetime('now'))
-      )
+      );
+
+      -- How a client is paid. Only the columns of the row's own type are filled in.
+      -- CASCADE: deleting a client deletes these too.
+      CREATE TABLE IF NOT EXISTS client_payment_methods (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id  INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+        type       TEXT NOT NULL,
+        currency   TEXT,
+        wallet     TEXT,
+        network    TEXT,
+        company    TEXT,
+        iban       TEXT,
+        address    TEXT,
+        tax_id     TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_client_payment_methods_client ON client_payment_methods(client_id)
     `)
     addUserColumns(db)
   }

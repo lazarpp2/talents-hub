@@ -40,7 +40,7 @@ const toColumns = value => ({
   other_geos: JSON.stringify(value.other_geos),
 })
 
-function getClient(id) {
+export function getClient(id) {
   return toPublicClient(getDb().prepare('SELECT * FROM clients WHERE id = ?').get(id))
 }
 

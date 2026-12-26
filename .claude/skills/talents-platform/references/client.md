@@ -12,6 +12,9 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/invite` | `InvitePage.jsx` | Public. A manager accepts an invite link and chooses a password |
 | `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
 | `/app/clients` | `ClientsPage.jsx` | Clients table with filters |
+| `/app/clients/:id` | `ClientProfilePage.jsx` | One client's profile with tabs. Redirects to `details` |
+| `/app/clients/:id/details` | `ClientDetailsPage.jsx` | The client's details, read-only, with "Edit" |
+| `/app/clients/:id/payment-details` | `ClientPaymentDetailsPage.jsx` | The client's crypto and bank options: add, edit and delete |
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
@@ -57,11 +60,11 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 | File | What it does |
 |---|---|
-| `components/ClientsTable.jsx` | `{ clients, onNewDeal, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. Each row has a "New Deal" button and edit and delete icon buttons |
+| `components/ClientsTable.jsx` | `{ clients, onNewDeal, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. The username links to the client's profile. Each row has a "New Deal" button and edit and delete icon buttons |
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
-| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals and managers. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
+| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
 | `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: two steps, "Deal Terms" and "API Setup", in one form, then `POST /api/deals`. Loads `GET /api/brands` for the brand select; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
@@ -72,8 +75,8 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 ### Dialogs
 
 `ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
-`ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog` and
-`ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
+`ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
+`PaymentMethodFormDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
 - **StrictMode:** never call `close()` in the effect cleanup. The effect runs twice in development,
@@ -81,6 +84,30 @@ would lose what was typed.
 - **Centering:** `index.css` resets every margin, so the dialog needs `margin: auto`.
 - **Links:** use `type="text"` with `inputMode="url"`. `type="url"` rejects links without `https://`,
   which the server accepts.
+
+## Client profile
+
+`ClientProfilePage` loads `GET /api/clients/:id` when the id changes and owns `client` (`null` until
+loaded) and `error`, with "Try again". It has a "← Clients" link, the username and streamer, a tab bar
+of `NavLink`s (`<nav aria-label="Client profile">`: "Details" and "Payment Details") and an `<Outlet />`, rendered only once
+the client is loaded. Tab pages get `{ client, onClientSaved }` from `useOutletContext()`, and their
+heading is an `<h2>`.
+
+`ClientDetailsPage` shows every client field, with a dash for `null` or an empty list. "Edit" opens
+`ClientFormDialog`; the saved client is passed to `onClientSaved`, so it is not loaded again.
+
+`ClientPaymentDetailsPage` loads `GET /api/clients/:clientId/payment-methods` when the client id
+changes, with "Try again". "Add Crypto" and "Add Bank" show once the list has loaded. Each option is a
+card, newest first, in two columns (one at 900px and narrower). A client can have any number of either.
+The open form is one `{ type, method }` object, so a late save closes only its own dialog. These values
+are not put in `localStorage` or logged. Deleting a client deletes them too, and the confirmation on the
+Clients page says so.
+
+| File | What it does |
+|---|---|
+| `components/PaymentMethodFormDialog.jsx` | `{ clientId, type, method, onClose, onSaved }`: without `method` it adds (`POST`), with one it edits (`PUT /:id`, which replaces every field; the type cannot change). Required: Currency, Wallet and Network for crypto, IBAN for bank; the list is in the dialog, not in the field lists. `onSaved(item)` is called even if the dialog was cancelled meanwhile. Mounted only while open |
+| `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/clients/:clientId/payment-methods/:id`. Keyed by item id |
+| `lib/paymentFields.js` | `CRYPTO_FIELDS` and `BANK_FIELDS` (`{ name, label, maxLength, multiline }`), shared with the business's Payment Details page |
 
 ## Brands page
 
@@ -156,7 +183,7 @@ a form that starts empty could erase saved details.
 
 | File | What it does |
 |---|---|
-| `components/PaymentDetailsForm.jsx` | `{ title, path, fields, values }`: one box, with its own form, "Save", "Saved" and error. `fields` is a list of `{ name, label, maxLength, multiline }`. Sends the whole box with `PUT` to `path` and shows the returned object, so what was stored. The fields are disabled during a save |
+| `components/PaymentDetailsForm.jsx` | `{ title, path, fields, values }`: one box, with its own form, "Save", "Saved" and error. `fields` is `CRYPTO_FIELDS` or `BANK_FIELDS` from `lib/paymentFields.js`. Sends the whole box with `PUT` to `path` and shows the returned object, so what was stored. The fields are disabled during a save |
 
 ## Invite page
 

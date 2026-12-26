@@ -1,4 +1,5 @@
 import { FaDiscord, FaInstagram, FaPen, FaTelegram, FaTrash } from 'react-icons/fa6'
+import { Link } from 'react-router-dom'
 import { CLIENT_TYPES, DEAL_MODELS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import CountryFlag from './CountryFlag.jsx'
 import styles from './ClientsTable.module.css'
@@ -52,7 +53,15 @@ export default function ClientsTable({ clients, onNewDeal, onEdit, onDelete }) {
         <tbody>
           {clients.map(client => (
             <tr key={client.id}>
-              <td><span className={styles.truncate} title={client.username}>{client.username}</span></td>
+              <td>
+                <Link
+                  className={`${styles.link} ${styles.truncate}`}
+                  to={`/app/clients/${client.id}`}
+                  title={client.username}
+                >
+                  {client.username}
+                </Link>
+              </td>
               <td><span className={styles.truncate} title={client.streamer}>{client.streamer}</span></td>
               <td><CountryFlag code={client.main_geo} /></td>
               <td>{labelFor(PAYMENT_TYPES, client.payment_type)}</td>

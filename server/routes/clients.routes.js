@@ -2,6 +2,7 @@ import { Router } from 'express'
 
 import {
   listClients,
+  getClient,
   createClient,
   updateClient,
   deleteClient,
@@ -20,6 +21,12 @@ router.param('id', (_req, res, next, id) => (/^\d+$/.test(id) ? next() : notFoun
 
 // No query parameters: the browser does the filtering.
 router.get('/', (_req, res) => res.json({ data: listClients(), error: null }))
+
+router.get('/:id', (req, res) => {
+  const client = getClient(Number(req.params.id))
+  if (!client) return notFound(res)
+  return res.json({ data: client, error: null })
+})
 
 router.post('/', (req, res) => {
   const { value, error } = validateClient(req.body)

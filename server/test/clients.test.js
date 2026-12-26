@@ -180,6 +180,28 @@ const NOT_FOUND = { data: null, error: 'Client not found' }
 
 const stored = async id => (await call('GET')).body.data.find(client => client.id === id)
 
+test('GET by id returns that client', async () => {
+  const { data } = (await create()).body
+  const res = await call('GET', { id: data.id })
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data, error: null })
+})
+
+test('GET by id without a cookie returns 401', async () => {
+  const { data } = (await create()).body
+  const res = await call('GET', { id: data.id, auth: false })
+  assert.equal(res.status, 401)
+  assert.equal(res.body.data, null)
+})
+
+test('GET with an unknown or non-numeric id returns 404', async () => {
+  for (const id of [999999, 'abc']) {
+    const res = await call('GET', { id })
+    assert.equal(res.status, 404, String(id))
+    assert.deepEqual(res.body, NOT_FOUND)
+  }
+})
+
 test('PUT and DELETE without a cookie return 401 and change nothing', async () => {
   const { data } = (await create()).body
   const before = (await call('GET')).body.data
