@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
+import { PAYMENT_RECIPIENTS, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { formatNumber, formatPercent } from '../lib/deals.js'
 import CountryFlag from './CountryFlag.jsx'
@@ -93,6 +94,14 @@ export default function DealDetailsDialog({ deal, onClose }) {
               {/* Plain text, not a link: it is an API address. */}
               <Item label="Base URL">{details.base_url || null}</Item>
               <Item label="API Token">{token()}</Item>
+            </dl>
+          </section>
+          <section className={styles.section}>
+            <h3 className={styles.sectionTitle}>Payments</h3>
+            <dl className={styles.list}>
+              <Item label="Payment Recipient">
+                {labelFor(PAYMENT_RECIPIENTS, details.payment_recipient)}
+              </Item>
             </dl>
           </section>
         </>

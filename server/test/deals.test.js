@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import jwt from 'jsonwebtoken'
 
 // Set before the app is imported, so nothing reads the real database or secrets.
@@ -12,6 +13,30 @@ Object.assign(process.env, {
   DB_PATH: path.join(tmpDir, 'test.db'),
   JWT_SECRET: 'test-secret',
 })
+
+// The deals table as it was before payment_recipient, with one deal. It has to exist before the
+// first getDb() call, so that call runs the migration on it. Foreign keys are off because
+// clients and brands do not exist yet.
+const oldDb = new Database(process.env.DB_PATH)
+oldDb.pragma('foreign_keys = OFF')
+oldDb.exec(`
+  CREATE TABLE deals (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id         INTEGER NOT NULL REFERENCES clients(id),
+    brand_id          INTEGER NOT NULL REFERENCES brands(id),
+    cpa               REAL,
+    rs_percent        INTEGER,
+    fix_fee           REAL,
+    streams_committed INTEGER,
+    description       TEXT,
+    base_url          TEXT,
+    api_token         TEXT,
+    created_at        TEXT DEFAULT (datetime('now')),
+    updated_at        TEXT DEFAULT (datetime('now'))
+  )
+`)
+oldDb.prepare('INSERT INTO deals (client_id, brand_id, cpa) VALUES (?, ?, ?)').run(1, 1, 50)
+oldDb.close()
 
 const { app } = await import('../app.js')
 const { getDb } = await import('../db/database.js')
@@ -63,6 +88,7 @@ before(async () => {
   REQUIRED = {
     client_id: createClient(validateClient(CLIENT).value).id,
     brand_id: createBrand(validateBrand(BRAND).value).id,
+    payment_recipient: 'streamer',
   }
   FULL = {
     ...REQUIRED,
@@ -110,6 +136,16 @@ async function assertRejected(overrides, error) {
 const allRows = () => getDb().prepare('SELECT * FROM deals ORDER BY id').all()
 
 const NOT_FOUND = { data: null, error: 'Deal not found' }
+
+test('the migration keeps the existing deal and adds payment_recipient', () => {
+  const columns = getDb().pragma('table_info(deals)').map(column => column.name)
+  assert.ok(columns.includes('payment_recipient'))
+  const [row, ...rest] = allRows()
+  assert.equal(rest.length, 0)
+  assert.equal(row.cpa, 50)
+  assert.equal(row.payment_recipient, null)
+  getDb().prepare('DELETE FROM deals').run()
+})
 
 test('every route without a cookie returns 401 and changes nothing', async () => {
   const { data } = (await create({ api_token: 'test-token' })).body
@@ -159,11 +195,29 @@ test('a full POST returns every field except api_token, which only GET /:id give
   assert.deepEqual(one.body, { data: { ...res.body.data, api_token }, error: null })
 })
 
-test('only client_id and brand_id gives null optionals', async () => {
+test('only the required fields gives null optionals', async () => {
   const { status, body } = await create()
   assert.equal(status, 201)
   const { data } = (await call('GET', { id: body.data.id })).body
   for (const key of OPTIONAL) assert.equal(data[key], null, key)
+})
+
+test('each payment recipient is accepted and returned', async () => {
+  for (const payment_recipient of ['talents', 'streamer']) {
+    const res = await create({ payment_recipient })
+    assert.equal(res.status, 201)
+    assert.equal(res.body.data.payment_recipient, payment_recipient)
+    const { id } = res.body.data
+    const listed = (await call('GET')).body.data.find(deal => deal.id === id)
+    assert.equal(listed.payment_recipient, payment_recipient)
+    assert.equal((await call('GET', { id })).body.data.payment_recipient, payment_recipient)
+  }
+})
+
+test('a missing or unknown payment recipient is rejected', async () => {
+  for (const payment_recipient of [undefined, null, '', 'brand', 'Talents', 1, ['talents']]) {
+    await assertRejected({ payment_recipient }, 'Choose who receives the payment')
+  }
 })
 
 test('0 is stored as 0, not null', async () => {

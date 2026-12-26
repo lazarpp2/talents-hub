@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
 import { Link } from 'react-router-dom'
+import { PAYMENT_RECIPIENTS } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import styles from './NewDealDialog.module.css'
 
@@ -13,14 +14,21 @@ const EMPTY_FORM = {
   description: '',
   base_url: '',
   api_token: '',
+  payment_recipient: '',
 }
 
-const STEPS = ['Deal Terms', 'API Setup']
+const STEPS = ['Deal Terms', 'API Setup', 'Payments']
 
 // The API takes numbers, with null for one left empty.
 const toNumber = value => (value === '' ? null : Number(value))
 
-// Creates a deal for the client in two steps. The parent mounts this only while it is open.
+// A double click on Next puts its second click on the button of the following step, which
+// would skip a step or create the deal unseen. Next and Create both ignore that click.
+function ignoreRepeatClick(e) {
+  if (e.detail > 1) e.preventDefault()
+}
+
+// Creates a deal for the client in three steps. The parent mounts this only while it is open.
 export default function NewDealDialog({ client, onClose, onCreated }) {
   const dialogRef = useRef(null)
   // null until the brands are loaded.
@@ -59,13 +67,13 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
 
   function back() {
     setError('')
-    setStep(1)
+    setStep(current => current - 1)
   }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (step === 1) {
-      setStep(2)
+    if (step < STEPS.length) {
+      setStep(current => current + 1)
       return
     }
     setError('')
@@ -83,6 +91,7 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
           description: form.description,
           base_url: form.base_url,
           api_token: form.api_token,
+          payment_recipient: form.payment_recipient,
         },
       })
       // The ref is empty once the dialog is cancelled, which must not move the user.
@@ -196,6 +205,34 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
     )
   }
 
+  function paymentFields() {
+    return (
+      <fieldset className={`${styles.recipients} ${styles.wide}`}>
+        <legend className={styles.label}>Who receives the payment? *</legend>
+        {PAYMENT_RECIPIENTS.map((option, index) => (
+          <label key={option.value} className={styles.recipient}>
+            <input
+              type="radio"
+              name="payment_recipient"
+              value={option.value}
+              checked={form.payment_recipient === option.value}
+              onChange={() => set('payment_recipient', option.value)}
+              required
+              autoFocus={index === 0}
+            />
+            {option.label}
+          </label>
+        ))}
+      </fieldset>
+    )
+  }
+
+  function stepFields() {
+    if (step === 1) return termsFields()
+    if (step === 2) return apiFields()
+    return paymentFields()
+  }
+
   function renderContent() {
     if (brands === null) {
       return (
@@ -238,30 +275,29 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
         </ol>
         <form className={styles.form} onSubmit={handleSubmit} autoComplete="off">
           {/* Keyed so each step mounts its own fields and autoFocus applies. */}
-          <Fragment key={step}>{step === 1 ? termsFields() : apiFields()}</Fragment>
+          <Fragment key={step}>{stepFields()}</Fragment>
           <div className={`${styles.actions} ${styles.wide}`}>
             {error && <p className={styles.error} role="alert">{error}</p>}
             <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
-            {step === 1 ? (
-              <button key="next" className={styles.primary} type="submit">Next</button>
+            {step > 1 && (
+              <button className={styles.button} type="button" onClick={back} disabled={pending}>
+                Back
+              </button>
+            )}
+            {step < STEPS.length ? (
+              <button key="next" className={styles.primary} type="submit" onClick={ignoreRepeatClick}>
+                Next
+              </button>
             ) : (
-              <>
-                <button className={styles.button} type="button" onClick={back} disabled={pending}>
-                  Back
-                </button>
-                <button
-                  key="create"
-                  className={styles.primary}
-                  type="submit"
-                  disabled={pending}
-                  // The second click of a double click on Next lands here.
-                  onClick={e => {
-                    if (e.detail > 1) e.preventDefault()
-                  }}
-                >
-                  {pending ? 'Creating…' : 'Create deal'}
-                </button>
-              </>
+              <button
+                key="create"
+                className={styles.primary}
+                type="submit"
+                disabled={pending}
+                onClick={ignoreRepeatClick}
+              >
+                {pending ? 'Creating…' : 'Create deal'}
+              </button>
             )}
           </div>
         </form>

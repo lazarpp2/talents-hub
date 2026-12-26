@@ -58,7 +58,7 @@ labels, filters) import, so they are defined once.
 | File | Exports |
 |---|---|
 | `shared/countries.js` | `COUNTRY_CODES`: the 249 ISO 3166-1 alpha-2 codes |
-| `shared/clientOptions.js` | `DEAL_MODELS`, `CLIENT_TYPES`, `PAYMENT_TYPES` (`{ value, label }` lists) and `labelFor(options, value)` |
+| `shared/clientOptions.js` | `DEAL_MODELS`, `CLIENT_TYPES`, `PAYMENT_TYPES`, `PAYMENT_RECIPIENTS` (`{ value, label }` lists) and `labelFor(options, value)` |
 
 Two settings in `client/vite.config.js` go with this:
 

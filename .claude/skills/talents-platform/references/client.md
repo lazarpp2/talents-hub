@@ -65,7 +65,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
 | `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
-| `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: two steps, "Deal Terms" and "API Setup", in one form, then `POST /api/deals`. Loads `GET /api/brands` for the brand select; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
+| `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: three steps, "Deal Terms", "API Setup" and "Payments" (a required choice of `PAYMENT_RECIPIENTS`, with nothing preselected), in one form, then `POST /api/deals`. Loads `GET /api/brands` for the brand select; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
 
@@ -138,7 +138,7 @@ empty, the page links to the Clients page. A deleted deal is removed from `deals
 | File | What it does |
 |---|---|
 | `components/DealsTable.jsx` | `{ deals, onView, onDelete }`: username, streamer, main GEO, brand, CPA, RS%, fix fee and committed streams. `null` shows as a dash, `0` as `0`; amounts have no currency symbol. The eye button calls `onView(deal)`, the trash button `onDelete(deal)` |
-| `components/DealDetailsDialog.jsx` | `{ deal, onClose }`: the whole deal, read-only, as "Deal Terms" and "API Setup". Loads `GET /api/deals/:id`, because the list has no `api_token`; the token is masked until shown. Deals cannot be edited. Keyed by deal id |
+| `components/DealDetailsDialog.jsx` | `{ deal, onClose }`: the whole deal, read-only, as "Deal Terms", "API Setup" and "Payments". Loads `GET /api/deals/:id`, because the list has no `api_token`; the token is masked until shown. Deals cannot be edited. Keyed by deal id |
 | `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the table and the dialog. Each returns `null` for `null` |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
 

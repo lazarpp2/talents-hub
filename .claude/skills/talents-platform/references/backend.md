@@ -4,7 +4,7 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users` columns.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users` and `deals` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
@@ -29,7 +29,7 @@
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes and their validation.
-- `server/test/deals.test.js`: the deals routes, their validation and the client delete guard.
+- `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client delete guard.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -146,6 +146,9 @@ A deal links one client to one brand.
 | `api_token` | `TEXT` | Optional, up to 2000 characters. A third-party credential, stored as plain text. Separate from the brand's |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `payment_recipient` | `TEXT` | A `PAYMENT_RECIPIENTS` value, `talents` or `streamer`. Required for new deals; `NULL` on deals created before the column existed |
+
+`getDb()` adds `payment_recipient` with `ALTER TABLE`; it is not in the `CREATE TABLE` statement.
 
 There are no `CHECK` or `UNIQUE` constraints. The limits are enforced by `validateDeal`, which takes
 only JSON numbers in the numeric fields. An empty field is `null`; `0` is kept.

@@ -1,4 +1,5 @@
 import { getDb } from '../db/database.js'
+import { PAYMENT_RECIPIENTS } from '../../shared/clientOptions.js'
 import { isBlank, normalizeLink } from './links.js'
 import { optionalText } from './text.js'
 
@@ -26,6 +27,7 @@ export function toPublicDeal(row) {
     streams_committed: row.streams_committed,
     description: row.description,
     base_url: row.base_url,
+    payment_recipient: row.payment_recipient,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -56,10 +58,10 @@ export function createDeal(value) {
     .prepare(
       `INSERT INTO deals (
          client_id, brand_id, cpa, rs_percent, fix_fee, streams_committed, description,
-         base_url, api_token
+         base_url, api_token, payment_recipient
        ) VALUES (
          @client_id, @brand_id, @cpa, @rs_percent, @fix_fee, @streams_committed, @description,
-         @base_url, @api_token
+         @base_url, @api_token, @payment_recipient
        )`,
     )
     .run(value)
@@ -120,6 +122,11 @@ export function validateDeal(body) {
 
   value.api_token = optionalText(input.api_token, MAX_TOKEN_LENGTH)
   if (value.api_token === undefined) return { error: 'API Token is not valid' }
+
+  if (!PAYMENT_RECIPIENTS.some(option => option.value === input.payment_recipient)) {
+    return { error: 'Choose who receives the payment' }
+  }
+  value.payment_recipient = input.payment_recipient
 
   return { value }
 }

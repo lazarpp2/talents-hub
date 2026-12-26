@@ -11,5 +11,9 @@ export const PAYMENT_TYPES = [
   { value: 'bank', label: 'Bank' },
   { value: 'crypto', label: 'Crypto' },
 ]
+export const PAYMENT_RECIPIENTS = [
+  { value: 'talents', label: 'Talents' },
+  { value: 'streamer', label: 'Streamer' },
+]
 export const labelFor = (options, value) =>
   options.find(option => option.value === value)?.label ?? value
