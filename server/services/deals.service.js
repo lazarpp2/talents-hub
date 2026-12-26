@@ -85,6 +85,21 @@ export function createDeal(value) {
   return toPublicDeal(getRow(info.lastInsertRowid))
 }
 
+// Like createDeal, takes a validated value. Returns null when no row has that id.
+export function updateDeal(id, value) {
+  const info = getDb()
+    .prepare(
+      `UPDATE deals SET
+         client_id = @client_id, brand_id = @brand_id, cpa = @cpa, rs_percent = @rs_percent,
+         fix_fee = @fix_fee, streams_committed = @streams_committed, description = @description,
+         base_url = @base_url, api_token = @api_token, payment_recipient = @payment_recipient,
+         payment_method_id = @payment_method_id, updated_at = datetime('now')
+       WHERE id = @id`,
+    )
+    .run({ ...value, id })
+  return info.changes ? toPublicDeal(getRow(id)) : null
+}
+
 export function deleteDeal(id) {
   return getDb().prepare('DELETE FROM deals WHERE id = ?').run(id).changes > 0
 }

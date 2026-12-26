@@ -165,6 +165,7 @@ test('every route without a cookie returns 401 and changes nothing', async () =>
     await call('GET', { auth: false }),
     await call('GET', { id: data.id, auth: false }),
     await call('POST', { body: REQUIRED, auth: false }),
+    await call('PUT', { id: data.id, body: REQUIRED, auth: false }),
     await call('DELETE', { id: data.id, auth: false }),
   ]) {
     assert.equal(res.status, 401)
@@ -365,10 +366,14 @@ test('DELETE removes only that deal, and a second DELETE returns 404', async () 
   assert.deepEqual(again.body, NOT_FOUND)
 })
 
-test('GET and DELETE on an unknown or non-numeric id return 404', async () => {
+test('GET, PUT and DELETE on an unknown or non-numeric id return 404', async () => {
   const before = allRows()
   for (const id of [999999, 'abc']) {
-    for (const res of [await call('GET', { id }), await call('DELETE', { id })]) {
+    for (const res of [
+      await call('GET', { id }),
+      await call('PUT', { id, body: REQUIRED }),
+      await call('DELETE', { id }),
+    ]) {
       assert.equal(res.status, 404, String(id))
       assert.deepEqual(res.body, NOT_FOUND)
     }
@@ -393,4 +398,105 @@ test('a client with a deal cannot be deleted until the deal is', async () => {
   assert.equal(res.status, 200)
   assert.deepEqual(res.body, { data: { id: client.id }, error: null })
   assert.equal(clientRow(), undefined)
+})
+
+const dealRow = id => getDb().prepare('SELECT * FROM deals WHERE id = ?').get(id)
+
+const put = (id, body) => call('PUT', { id, body })
+
+test('a full PUT replaces every field', async () => {
+  const { data: created } = (await create()).body
+  const others = () => allRows().filter(row => row.id !== created.id)
+  const before = others()
+
+  const res = await put(created.id, FULL)
+  assert.equal(res.status, 200)
+  const { api_token, ...expected } = FULL
+  assert.deepEqual(res.body, {
+    data: { ...created, ...expected, updated_at: res.body.data.updated_at },
+    error: null,
+  })
+  assert.ok(!('api_token' in res.body.data))
+  assert.ok(!('payment_method' in res.body.data))
+
+  const listed = (await call('GET')).body.data.find(deal => deal.id === created.id)
+  assert.deepEqual(listed, res.body.data)
+  assert.deepEqual((await call('GET', { id: created.id })).body.data, {
+    ...res.body.data,
+    api_token,
+    payment_method: METHOD,
+  })
+  assert.deepEqual(others(), before)
+})
+
+test('a PUT with only the required fields clears the optional ones', async () => {
+  const { data: created } = (await create(FULL)).body
+
+  const res = await put(created.id, REQUIRED)
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data.payment_recipient, 'talents')
+  assert.equal(res.body.data.payment_method_id, null)
+  const { data } = (await call('GET', { id: created.id })).body
+  for (const key of OPTIONAL) assert.equal(data[key], null, key)
+  assert.equal(data.payment_method, null)
+})
+
+test('a PUT can move a deal to another client and brand', async () => {
+  const client = createClient(
+    validateClient({ ...CLIENT, username: 'pokimane', streamer: 'Imane', main_geo: 'CA' }).value,
+  )
+  const brand = createBrand(validateBrand({ ...BRAND, brand: 'Initech' }).value)
+  const { data: created } = (await create()).body
+
+  const res = await put(created.id, { ...REQUIRED, client_id: client.id, brand_id: brand.id })
+  assert.equal(res.status, 200)
+  const { client_id, brand_id, username, streamer, main_geo, brand: name } = res.body.data
+  assert.deepEqual(
+    { client_id, brand_id, username, streamer, main_geo, brand: name },
+    {
+      client_id: client.id,
+      brand_id: brand.id,
+      username: 'pokimane',
+      streamer: 'Imane',
+      main_geo: 'CA',
+      brand: 'Initech',
+    },
+  )
+
+  assert.equal((await call('DELETE', { id: created.id })).status, 200)
+  assert.equal((await call('DELETE', { resource: 'clients', id: client.id })).status, 200)
+  getDb().prepare('DELETE FROM brands WHERE id = ?').run(brand.id)
+})
+
+test("a PUT cannot keep the old client's payment method on a new client", async () => {
+  const client = createClient(validateClient(CLIENT).value)
+  const { data: created } = (await create(FULL)).body
+  const before = allRows()
+
+  const res = await put(created.id, { ...FULL, client_id: client.id })
+  assert.equal(res.status, 400)
+  assert.deepEqual(res.body, { data: null, error: 'Payment method not found' })
+  assert.deepEqual(allRows(), before)
+  assert.equal((await call('DELETE', { resource: 'clients', id: client.id })).status, 200)
+})
+
+test('an invalid PUT changes nothing', async () => {
+  const { data: created } = (await create(FULL)).body
+  const before = allRows()
+
+  const res = await put(created.id, { ...FULL, rs_percent: 101 })
+  assert.equal(res.status, 400)
+  assert.deepEqual(res.body, { data: null, error: 'RS% must be a whole number from 0 to 100' })
+  assert.deepEqual(allRows(), before)
+})
+
+test('a PUT refreshes updated_at', async () => {
+  const { data: created } = (await create()).body
+  const old = '2020-01-01 00:00:00'
+  getDb().prepare('UPDATE deals SET updated_at = ? WHERE id = ?').run(old, created.id)
+
+  const res = await put(created.id, REQUIRED)
+  assert.equal(res.status, 200)
+  assert.notEqual(res.body.data.updated_at, old)
+  assert.equal(dealRow(created.id).updated_at, res.body.data.updated_at)
 })

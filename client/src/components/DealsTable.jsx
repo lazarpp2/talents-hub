@@ -42,8 +42,8 @@ export default function DealsTable({ deals, onView, onDelete }) {
                     className={styles.iconButton}
                     type="button"
                     onClick={() => onView(deal)}
-                    aria-label={`View deal: ${deal.username} and ${deal.brand}`}
-                    title={`View deal: ${deal.username} and ${deal.brand}`}
+                    aria-label={`View or edit deal: ${deal.username} and ${deal.brand}`}
+                    title={`View or edit deal: ${deal.username} and ${deal.brand}`}
                   >
                     <FaEye aria-hidden="true" />
                   </button>

@@ -16,7 +16,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/clients/:id/details` | `ClientDetailsPage.jsx` | The client's details, read-only, with "Edit" |
 | `/app/clients/:id/payment-details` | `ClientPaymentDetailsPage.jsx` | The client's crypto and bank options: add, edit and delete |
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
-| `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
+| `/app/brands/deals` | `DealsPage.jsx` | Deals table with edit and delete |
 | `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
@@ -137,13 +137,13 @@ saved name that is not in the list is added as an option, so that saving does no
 
 `DealsPage` loads `GET /api/deals` once on mount and owns `deals` (`null` until loaded), `viewing`,
 `deleting` and `error`. The list is shown newest first, as the server returns it, with no filters. When it is
-empty, the page links to the Clients page. A deleted deal is removed from `deals`.
+empty, the page links to the Clients page. A saved deal is replaced in `deals` and a deleted one removed.
 
 | File | What it does |
 |---|---|
 | `components/DealsTable.jsx` | `{ deals, onView, onDelete }`: username, streamer, main GEO, brand, CPA, RS%, fix fee and committed streams. `null` shows as a dash, `0` as `0`; amounts have no currency symbol. The eye button calls `onView(deal)`, the trash button `onDelete(deal)` |
-| `components/DealDetailsDialog.jsx` | `{ deal, onClose }`: the whole deal, read-only, as "Deal Terms", "API Setup" and "Payments". "Payments" also shows the streamer's payment method: its type and fields, unmasked, or a dash on an older deal without one. Loads `GET /api/deals/:id`, because the list has no `api_token`; the token is masked until shown. Deals cannot be edited. Keyed by deal id |
-| `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the table and the dialog. Each returns `null` for `null` |
+| `components/DealDetailsDialog.jsx` | `{ deal, onClose, onSaved }`: edits the whole deal in one form, "Deal Terms", "API Setup" and "Payments", then `PUT /api/deals/:id` with every field and `onSaved(saved)`. Loads `GET /api/deals/:id`, `GET /api/clients` and `GET /api/brands`; the form is never built from the list item, which has no `api_token`, so saving would erase it. Streamer and main GEO are read-only and follow the Client select. Changing the client clears the payment method. Changing the brand fills in its Base URL and clears the API Token, with a hint; choosing the saved brand again restores both saved values. For Streamer it shows the method's type and fields, unmasked, with "Change" (`PaymentMethodPickerDialog`) and "Edit" (`PaymentMethodFormDialog`, which saves to the client's method at once, for every deal that uses it); a method is required. Keyed by deal id |
+| `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the deals table; `formatNumber` by the reports table too. Each returns `null` for `null` |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
 
 ## Reports page

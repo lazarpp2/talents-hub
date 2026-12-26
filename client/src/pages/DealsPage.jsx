@@ -26,8 +26,13 @@ export default function DealsPage() {
     load()
   }, [load])
 
-  // Closes only its own dialog: a request can finish after that dialog was
-  // cancelled and another one opened.
+  // Both close only their own dialog: a request can finish after that dialog
+  // was cancelled and another one opened.
+  function handleSaved(saved) {
+    setDeals(current => current.map(deal => (deal.id === saved.id ? saved : deal)))
+    setViewing(current => (current?.id === saved.id ? null : current))
+  }
+
   function handleDeleted(id) {
     setDeals(current => current.filter(deal => deal.id !== id))
     setDeleting(current => (current?.id === id ? null : current))
@@ -65,7 +70,12 @@ export default function DealsPage() {
       </div>
       {renderContent()}
       {viewing && (
-        <DealDetailsDialog key={viewing.id} deal={viewing} onClose={() => setViewing(null)} />
+        <DealDetailsDialog
+          key={viewing.id}
+          deal={viewing}
+          onClose={() => setViewing(null)}
+          onSaved={handleSaved}
+        />
       )}
       {deleting && (
         <ConfirmDeleteDialog

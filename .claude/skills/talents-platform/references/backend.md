@@ -151,7 +151,7 @@ A deal links one client to one brand.
 | `api_token` | `TEXT` | Optional, up to 2000 characters. A third-party credential, stored as plain text. Separate from the brand's |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
-| `payment_recipient` | `TEXT` | A `PAYMENT_RECIPIENTS` value, `talents` or `streamer`. Required for new deals; `NULL` on deals created before the column existed |
+| `payment_recipient` | `TEXT` | A `PAYMENT_RECIPIENTS` value, `talents` or `streamer`. Required when a deal is created or edited; `NULL` on deals created before the column existed |
 | `payment_method_id` | `INTEGER REFERENCES client_payment_methods(id)` | Required when `payment_recipient` is `streamer`, and must belong to the deal's client; `NULL` otherwise and on older deals |
 
 `getDb()` adds `payment_recipient` and `payment_method_id` with `ALTER TABLE`; they are not in the
@@ -331,6 +331,7 @@ Every API response is `{ data, error }`.
 | `GET /api/deals` | 200 `data:` every deal, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`) and `payment_method` (the method or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
+| `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found` |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
@@ -354,7 +355,7 @@ Every API response is `{ data, error }`.
   `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals and reports, and
   may list the Aff Platforms.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
-  for brands and no `PUT` route for deals.
+  for brands.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
 - Non-API requests get static files from `dist/`, then `index.html` (SPA fallback).
 

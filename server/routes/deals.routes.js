@@ -4,6 +4,7 @@ import {
   listDeals,
   getDealWithToken,
   createDeal,
+  updateDeal,
   deleteDeal,
   validateDeal,
 } from '../services/deals.service.js'
@@ -32,6 +33,15 @@ router.post('/', (req, res) => {
   const { value, error } = validateDeal(req.body)
   if (error) return res.status(400).json({ data: null, error })
   return res.status(201).json({ data: createDeal(value), error: null })
+})
+
+// A full replacement: an optional field left out is cleared, api_token included.
+router.put('/:id', (req, res) => {
+  const { value, error } = validateDeal(req.body)
+  if (error) return res.status(400).json({ data: null, error })
+  const deal = updateDeal(Number(req.params.id), value)
+  if (!deal) return notFound(res)
+  return res.json({ data: deal, error: null })
 })
 
 router.delete('/:id', (req, res) => {
