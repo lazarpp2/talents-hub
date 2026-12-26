@@ -17,6 +17,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/clients/:id/payment-details` | `ClientPaymentDetailsPage.jsx` | The client's crypto and bank options: add, edit and delete |
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
+| `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
@@ -144,6 +145,23 @@ empty, the page links to the Clients page. A deleted deal is removed from `deals
 | `components/DealDetailsDialog.jsx` | `{ deal, onClose }`: the whole deal, read-only, as "Deal Terms", "API Setup" and "Payments". "Payments" also shows the streamer's payment method: its type and fields, unmasked, or a dash on an older deal without one. Loads `GET /api/deals/:id`, because the list has no `api_token`; the token is masked until shown. Deals cannot be edited. Keyed by deal id |
 | `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the table and the dialog. Each returns `null` for `null` |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
+
+## Reports page
+
+`ReportsPage` shows each deal's affiliate figures, which the server reads live from iGsuite
+(`GET /api/reports?start&end`, both inclusive; it can take about 25 seconds). It owns `period`
+(`this_month` at first), `range`, `filters`, `report` (`null` until loaded), `error` and `loading`.
+It loads when the range changes, only while both dates are set and `start <= end`, and ignores the
+answer of an outdated request. The table shows only a report whose dates match the range, so one
+period's figures never appear under another; the filter options stay from the previous report
+meanwhile. Streamer and Brand filter in the browser with AND and cause no request. When there are no
+deals, the page links to the Clients page.
+
+| File | What it does |
+|---|---|
+| `components/ReportFilters.jsx` | `{ rows, period, range, filters, onPeriodChange, onRangeChange, onFiltersChange }`: the period buttons, From and To (Custom only, native date inputs), Streamer, Brand, Clear filters (which keeps the period). Exports `EMPTY_FILTERS` |
+| `components/ReportsTable.jsx` | `{ rows }`, already filtered: streamer, brand and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why. A "Total" row adds up the `ok` rows when there are at least two |
+| `lib/periods.js` | `PERIODS`, `periodRange(value, today)` and `toDateString(date)`, all in local time |
 
 ## Managers page
 

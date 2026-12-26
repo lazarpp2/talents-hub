@@ -12,7 +12,7 @@ const MAX_STREAMS = 1000000
 
 // api_token and payment_method are left out on purpose: one is a third-party credential and the
 // other the client's payment details, so lists and write responses must not carry them. Only
-// getDealWithToken adds them.
+// getDealWithToken adds them; listDealsWithToken adds the token for server-side use only.
 export function toPublicDeal(row) {
   if (!row) return null
   return {
@@ -46,6 +46,14 @@ const SELECT_DEALS = `
 
 export function listDeals() {
   return getDb().prepare(`${SELECT_DEALS} ORDER BY deals.id DESC`).all().map(toPublicDeal)
+}
+
+// For server-side calls to the aff platform only: api_token must never be sent in a response.
+export function listDealsWithToken() {
+  return getDb()
+    .prepare(`${SELECT_DEALS} ORDER BY deals.id DESC`)
+    .all()
+    .map(row => ({ ...toPublicDeal(row), api_token: row.api_token }))
 }
 
 const getRow = id => getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(id)

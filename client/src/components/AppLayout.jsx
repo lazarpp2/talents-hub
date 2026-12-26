@@ -34,6 +34,7 @@ export default function AppLayout() {
           <NavLink to="/app/brands/deals" className={state => `${linkClass(state)} ${styles.subLink}`}>
             Deals
           </NavLink>
+          <NavLink to="/app/reports" className={linkClass}>Reports</NavLink>
         </nav>
         <div className={styles.bottom}>
           {user.role === 'admin' && (

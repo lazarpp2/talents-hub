@@ -1,0 +1,337 @@
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import jwt from 'jsonwebtoken'
+
+// Set before the app is imported, so nothing reads the real database or secrets.
+const tmpDir = mkdtempSync(path.join(tmpdir(), 'talents-reports-'))
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  DB_PATH: path.join(tmpDir, 'test.db'),
+  JWT_SECRET: 'test-secret',
+})
+
+const { app } = await import('../app.js')
+const { getDb } = await import('../db/database.js')
+const { createClient, validateClient } = await import('../services/clients.service.js')
+const { createBrand, validateBrand } = await import('../services/brands.service.js')
+const { createDeal, validateDeal } = await import('../services/deals.service.js')
+
+const CLIENT = {
+  username: 'ninja',
+  streamer: 'Tyler',
+  channel_url: 'https://twitch.tv/ninja',
+  deal_model: 'hybrid',
+  type: 'monthly',
+  crypto_brands: false,
+  payment_type: 'bank',
+  main_geo: 'US',
+}
+
+const BASE_URL = 'https://igs.example.com/some/path'
+const TOKEN = 'secret-token-123'
+const PERIOD = 'start=2026-01-01&end=2026-01-31'
+
+const FIGURES = {
+  clicks: 100,
+  nrc: 20,
+  ftd: 10,
+  ftdDeposits: 500.5,
+  deposits: 900,
+  withdrawals: 100,
+  totalNgr: 700,
+  ttlCost: 250,
+}
+const METRICS = {
+  clicks: 100,
+  nrc: 20,
+  ftd: 10,
+  ftd_deposits: 500.5,
+  deposits: 900,
+  withdrawals: 100,
+  ngr: 700,
+  profit: 250,
+}
+const ZEROS = Object.fromEntries(Object.keys(METRICS).map(metric => [metric, 0]))
+
+const igsRow = (brandName, overrides) => ({ brandName, ...FIGURES, ...overrides })
+
+const realFetch = globalThis.fetch
+
+let server
+let origin
+let client
+const brandIds = new Map()
+const cookies = {}
+
+// The fake iGsuite: what each token is answered with, and every outside request made.
+let accounts
+let outside
+
+async function fakeFetch(input, init) {
+  const url = new URL(input)
+  if (url.origin === origin) return realFetch(input, init)
+  const token = init.headers.Authorization.replace('Bearer ', '')
+  outside.push({ url, token })
+  const answer = accounts[token] ?? 401
+  if (typeof answer === 'number') return new Response('{}', { status: answer })
+  return Response.json({ data: answer, meta: { lastPage: 1 } })
+}
+
+before(async () => {
+  for (const role of ['admin', 'manager']) {
+    const { lastInsertRowid } = getDb()
+      .prepare('INSERT INTO users (email, role) VALUES (?, ?)')
+      .run(`${role}@example.com`, role)
+    const token = jwt.sign({ userId: lastInsertRowid, purpose: 'session' }, process.env.JWT_SECRET, {
+      algorithm: 'HS256',
+    })
+    cookies[role] = `token=${token}`
+  }
+  client = createClient(validateClient(CLIENT).value)
+  await new Promise((resolve, reject) => {
+    server = app.listen(0, '127.0.0.1', error => (error ? reject(error) : resolve()))
+  })
+  origin = `http://127.0.0.1:${server.address().port}`
+  globalThis.fetch = fakeFetch
+})
+
+beforeEach(() => {
+  getDb().prepare('DELETE FROM deals').run()
+  accounts = { [TOKEN]: [igsRow('Acme')] }
+  outside = []
+})
+
+after(() => {
+  globalThis.fetch = realFetch
+  server.closeAllConnections()
+  server.close()
+  getDb().close()
+  rmSync(tmpDir, { recursive: true, force: true })
+})
+
+function brandId(brand) {
+  if (!brandIds.has(brand)) {
+    const value = validateBrand({
+      brand,
+      base_url: 'https://brand.example.com/',
+      main_geos: ['US'],
+      payment_type: 'bank',
+    }).value
+    brandIds.set(brand, createBrand(value).id)
+  }
+  return brandIds.get(brand)
+}
+
+function addDeal({ brand = 'Acme', base_url = BASE_URL, api_token = TOKEN } = {}) {
+  const { value } = validateDeal({
+    client_id: client.id,
+    brand_id: brandId(brand),
+    payment_recipient: 'talents',
+    base_url,
+    api_token,
+  })
+  return createDeal(value).id
+}
+
+async function report(query = PERIOD, role = 'admin') {
+  const res = await fetch(`${origin}/api/reports?${query}`, {
+    headers: role ? { cookie: cookies[role] } : {},
+  })
+  const text = await res.text()
+  return { status: res.status, headers: res.headers, text, body: JSON.parse(text) }
+}
+
+// The rows of a successful report, by deal id.
+async function rows() {
+  const res = await report()
+  assert.equal(res.status, 200)
+  assert.equal(res.body.error, null)
+  return new Map(res.body.data.rows.map(row => [row.deal_id, row]))
+}
+
+function assertOk(row, metrics) {
+  assert.deepEqual(
+    { status: row.status, error: row.error, metrics: row.metrics },
+    { status: 'ok', error: null, metrics },
+  )
+}
+
+function assertFailed(row, error) {
+  assert.deepEqual(
+    { status: row.status, error: row.error, metrics: row.metrics },
+    { status: 'error', error, metrics: null },
+  )
+}
+
+test('a request without a session is refused, and a manager may use it', async () => {
+  addDeal()
+  const refused = await report(PERIOD, null)
+  assert.equal(refused.status, 401)
+  assert.equal(refused.body.data, null)
+  assert.equal(outside.length, 0)
+
+  const res = await report(PERIOD, 'manager')
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data.rows.length, 1)
+})
+
+test('a missing or invalid date and a start after the end are rejected', async () => {
+  addDeal()
+  const invalid = 'Choose a start and end date'
+  for (const [query, error] of [
+    ['', invalid],
+    ['start=2026-01-01', invalid],
+    ['end=2026-01-31', invalid],
+    ['start=2026-02-30&end=2026-03-31', invalid],
+    ['start=2026-01-01&end=2026-02-29', invalid],
+    ['start=2026-13-01&end=2026-12-31', invalid],
+    ['start=2026-1-1&end=2026-01-31', invalid],
+    ['start=2026-01-01&start=2026-01-02&end=2026-01-31', invalid],
+    ['start=2026-02-01&end=2026-01-31', 'The start date must not be after the end date'],
+  ]) {
+    const res = await report(query)
+    assert.equal(res.status, 400, query)
+    assert.deepEqual(res.body, { data: null, error }, query)
+  }
+  assert.equal(outside.length, 0)
+  assert.equal((await report('start=2028-02-29&end=2028-02-29')).status, 200)
+})
+
+test('an ok row has every field and metric, and the dates are passed on', async () => {
+  const id = addDeal()
+  const res = await report()
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(res.body, {
+    data: {
+      start: '2026-01-01',
+      end: '2026-01-31',
+      rows: [
+        {
+          deal_id: id,
+          client_id: client.id,
+          brand_id: brandId('Acme'),
+          username: CLIENT.username,
+          streamer: CLIENT.streamer,
+          brand: 'Acme',
+          status: 'ok',
+          error: null,
+          metrics: METRICS,
+        },
+      ],
+    },
+    error: null,
+  })
+  const [{ url }] = outside
+  assert.equal(url.origin, 'https://igs.example.com')
+  assert.equal(url.searchParams.get('start'), '2026-01-01')
+  assert.equal(url.searchParams.get('end'), '2026-01-31')
+})
+
+test('a deal without a Base URL or token is not connected and nothing is requested', async () => {
+  const ids = [addDeal({ base_url: '' }), addDeal({ api_token: '' })]
+  const byId = await rows()
+  assert.deepEqual([...byId.keys()], [...ids].reverse())
+  for (const row of byId.values()) {
+    assert.deepEqual(
+      { status: row.status, error: row.error, metrics: row.metrics },
+      { status: 'not_connected', error: null, metrics: null },
+    )
+  }
+  assert.equal(outside.length, 0)
+})
+
+test('a failing deal does not fail the others, and an iGsuite 401 is a row error', async () => {
+  const good = addDeal()
+  const bad = addDeal({ api_token: 'wrong-token' })
+  const byId = await rows()
+  assertOk(byId.get(good), METRICS)
+  assertFailed(byId.get(bad), 'iGsuite rejected the API token.')
+})
+
+test('an unexpected error gives a fixed message and logs only its name', async t => {
+  const good = addDeal()
+  const bad = addDeal()
+  // validateDeal never stores such a link, so it is written directly.
+  getDb().prepare('UPDATE deals SET base_url = ? WHERE id = ?').run('not a link', bad)
+  const log = t.mock.method(console, 'error', () => {})
+  const byId = await rows()
+  assertOk(byId.get(good), METRICS)
+  assertFailed(byId.get(bad), 'Could not load the figures.')
+  assert.deepEqual(
+    log.mock.calls.map(call => call.arguments),
+    [[`Report failed for deal ${bad}: TypeError`]],
+  )
+})
+
+test('rule 1: no rows from iGsuite gives zeros', async () => {
+  accounts[TOKEN] = []
+  const id = addDeal()
+  assertOk((await rows()).get(id), ZEROS)
+})
+
+test('rule 2: rows of the deal brand are added up, ignoring case and spaces', async () => {
+  accounts[TOKEN] = [
+    igsRow('  aCME ', { clicks: null, nrc: null }),
+    igsRow('ACME', { clicks: null, nrc: 5 }),
+    igsRow('Globex', { clicks: 9999 }),
+  ]
+  const id = addDeal()
+  assertOk((await rows()).get(id), {
+    clicks: null,
+    nrc: 5,
+    ftd: 20,
+    ftd_deposits: 1001,
+    deposits: 1800,
+    withdrawals: 200,
+    ngr: 1400,
+    profit: 500,
+  })
+})
+
+test('rule 3: the only row of an account used by one deal is taken', async () => {
+  accounts[TOKEN] = [igsRow('Acme Casino')]
+  const id = addDeal()
+  assertOk((await rows()).get(id), METRICS)
+})
+
+test('rule 4: several unmatched rows are an error naming the brands once each', async () => {
+  accounts[TOKEN] = [igsRow('Globex'), igsRow('Initech'), igsRow('Globex')]
+  const id = addDeal()
+  assertFailed(
+    (await rows()).get(id),
+    'No iGsuite brand is called "Acme". This account has: Globex, Initech.',
+  )
+})
+
+test('rule 4: one unmatched row on an account shared by two deals is an error', async () => {
+  accounts[TOKEN] = [igsRow('Globex')]
+  const matched = addDeal({ brand: 'Globex' })
+  const unmatched = addDeal()
+  const byId = await rows()
+  assertOk(byId.get(matched), METRICS)
+  assertFailed(byId.get(unmatched), 'No iGsuite brand is called "Acme". This account has: Globex.')
+})
+
+test('deals on the same account share one request, and nothing is kept for the next', async () => {
+  addDeal()
+  addDeal({ base_url: 'https://igs.example.com/other' })
+  await rows()
+  assert.equal(outside.length, 1)
+  await rows()
+  assert.equal(outside.length, 2)
+})
+
+test('the response never contains a token or a Base URL', async () => {
+  addDeal()
+  addDeal({ api_token: 'wrong-token' })
+  addDeal({ brand: 'Umbrella' })
+  addDeal({ api_token: '' })
+  const { text } = await report()
+  for (const secret of [TOKEN, 'wrong-token', 'igs.example.com', 'api_token', 'base_url']) {
+    assert.ok(!text.includes(secret), secret)
+  }
+})

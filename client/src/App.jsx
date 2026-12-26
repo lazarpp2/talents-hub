@@ -15,6 +15,7 @@ import InvitePage from './pages/InvitePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ManagersPage from './pages/ManagersPage.jsx'
 import PaymentDetailsPage from './pages/PaymentDetailsPage.jsx'
+import ReportsPage from './pages/ReportsPage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
 
 function ProtectedRoute({ children }) {
@@ -50,6 +51,7 @@ export default function App() {
             </Route>
             <Route path="brands" element={<BrandsPage />} />
             <Route path="brands/deals" element={<DealsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />
               <Route path="managers" element={<ManagersPage />} />

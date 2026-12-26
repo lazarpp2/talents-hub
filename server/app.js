@@ -5,6 +5,7 @@ import authRoutes from './routes/auth.routes.js'
 import clientsRoutes from './routes/clients.routes.js'
 import brandsRoutes from './routes/brands.routes.js'
 import dealsRoutes from './routes/deals.routes.js'
+import reportsRoutes from './routes/reports.routes.js'
 import managersRoutes from './routes/managers.routes.js'
 import affPlatformsRoutes from './routes/affPlatforms.routes.js'
 import paymentDetailsRoutes from './routes/paymentDetails.routes.js'
@@ -29,6 +30,7 @@ app.use('/api/clients/:clientId/payment-methods', clientPaymentMethodsRoutes)
 app.use('/api/clients', clientsRoutes)
 app.use('/api/brands', brandsRoutes)
 app.use('/api/deals', dealsRoutes)
+app.use('/api/reports', reportsRoutes)
 app.use('/api/managers', managersRoutes)
 app.use('/api/aff-platforms', affPlatformsRoutes)
 app.use('/api/payment-details', paymentDetailsRoutes)

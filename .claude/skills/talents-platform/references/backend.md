@@ -16,25 +16,30 @@
 - `server/services/text.js`: `optionalText`, the check for optional text on brands and deals.
 - `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
 - `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
-- `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `clientHasDeals`, `paymentMethodHasDeals` and `validateDeal`.
+- `server/services/deals.service.js`: deal queries, `toPublicDeal`, `getDealWithToken`, `listDealsWithToken`, `clientHasDeals`, `paymentMethodHasDeals` and `validateDeal`.
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
+- `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
+- `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
 - `server/routes/affPlatforms.routes.js`: the `/api/aff-platforms` routes, all behind `requireAuth`, and `POST` also behind `requireAdmin`.
 - `server/services/paymentDetails.service.js`: `getPaymentDetails`, `saveCrypto`, `saveBank`, `validateCrypto` and `validateBank`.
 - `server/routes/paymentDetails.routes.js`: the `/api/payment-details` routes, all behind `requireAuth` and `requireAdmin`.
+- `server/services/igsuite.service.js`: `fetchOverview` and `IgsuiteError`, the iGsuite overview report client.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes and their validation.
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client and payment method delete guards.
+- `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
 - `server/test/clientPaymentMethods.test.js`: the client payment method routes, their validation and the client delete cascade.
 - `server/test/invite.test.js`: redeeming an invite link, through to the manager's first password and sign-in.
+- `server/test/igsuite.test.js`: the iGsuite client, with `fetch` stubbed.
 
 ## Schema: `users`
 
@@ -156,7 +161,9 @@ There are no `CHECK` or `UNIQUE` constraints. The limits are enforced by `valida
 only JSON numbers in the numeric fields. An empty field is `null`; `0` is kept.
 
 `toPublicDeal(row)` never gives `api_token`, and gives `null` for no row. Only `getDealWithToken(id)`
-returns it (a string or `null`). Never log the token or put it in an error.
+and `listDealsWithToken()` return it (a string or `null`). Never log the token or put it in an error.
+`listDealsWithToken()` is every deal in list order, for server-side calls to the aff platform only:
+its `api_token` must never be sent in a response.
 
 `getDealWithToken` also returns `payment_method`, the full public payment method, or `null` when the
 deal has none. `toPublicDeal` never gives it. It is read live, not copied onto the deal, so editing a
@@ -244,6 +251,58 @@ that type only, and `null` for no row. Never log these values or put them in an 
 Deleting a client deletes its payment methods (the cascade). A method used by a deal cannot be
 deleted.
 
+## iGsuite
+
+`fetchOverview({ baseUrl, token, start, end })` reads a deal's affiliate figures live; nothing is
+stored. It sends `GET /workspaces/api/reports/overview` to the origin of `baseUrl` (any path saved
+with it is ignored) with `Authorization: Bearer <token>` and the query `start` and `end`
+(`YYYY-MM-DD`, both inclusive) and `perPage=100`. A leading `Bearer ` on the saved token is dropped.
+Redirects are not followed, and the request times out after 25 seconds. iGsuite's stream mode is not
+used, because it allows one request at a time per account.
+
+It returns one `{ brandName, metrics }` per brand the account promotes. Each metric is a number, or
+`null` when the value is missing, empty or non-numeric, never `0`.
+
+| Metric | iGsuite field |
+|---|---|
+| `clicks` | `clicks` |
+| `nrc` | `nrc` |
+| `ftd` | `ftd` |
+| `ftd_deposits` | `ftdDeposits` (not `ftdAmount`) |
+| `deposits` | `deposits` |
+| `withdrawals` | `withdrawals` |
+| `ngr` | `totalNgr` |
+| `profit` | `ttlCost` (the commission earned: CPA plus revenue share) |
+
+A `baseUrl` that is not `https:` is refused before anything is sent, so the token never travels
+unencrypted. Every such failure is an `IgsuiteError` with a fixed message that is safe to show a
+user. The original error is never logged, rethrown or attached as `cause`, because it can contain the
+token. The caller must pass a `baseUrl` and a `token` that are both set: a deal's can be `null`.
+
+`getReport({ start, end })` in `reports.service.js` gives `{ start, end, rows }`, one row per deal,
+newest first: `{ deal_id, client_id, brand_id, username, streamer, brand, status, error, metrics }`,
+never `base_url` or `api_token`. Deals are fetched in parallel, and those with the same account (the
+`baseUrl` origin and the token) share one call within a request. Nothing is kept between requests.
+
+| `status` | When | `error` | `metrics` |
+|---|---|---|---|
+| `not_connected` | The deal has no `base_url` or no `api_token`. Nothing is sent | `null` | `null` |
+| `ok` | The figures were read | `null` | Every metric above |
+| `error` | The call failed or no iGsuite row could be chosen. Other deals are unaffected | The message | `null` |
+
+An account can promote several brands, so its rows are never all added up blindly. The first rule
+that applies is used:
+
+1. No rows: `ok` with every metric `0` (no activity in the period).
+2. Rows whose `brandName` is the deal's brand (trimmed, any case): added up. A metric is `null` only
+   if it is `null` in all of them.
+3. Exactly one row, and no other deal uses the account: that row, as the brand is probably only
+   spelled differently in Talents.
+4. Otherwise `error`: `No iGsuite brand is called "<brand>". This account has: <names>.`
+
+An `IgsuiteError` gives its own message. Any other error gives `Could not load the figures.`, and
+only the deal id and the error's name are logged.
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -273,6 +332,7 @@ Every API response is `{ data, error }`.
 | `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`) and `payment_method` (the method or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
+| `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
@@ -291,7 +351,7 @@ Every API response is `{ data, error }`.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found` or `Manager not found`.
 - 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
-  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands and deals, and
+  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals and reports, and
   may list the Aff Platforms.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands and no `PUT` route for deals.
