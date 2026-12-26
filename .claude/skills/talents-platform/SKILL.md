@@ -10,7 +10,7 @@ Express 5, better-sqlite3 and JWT cookies in `server/`. React 18, Vite 6 and CSS
 
 | Area | Reference |
 |---|---|
-| Users (with managers and invites), clients, brands and deals tables, API routes, roles, cookies, first login | [backend.md](references/backend.md) |
+| Users (with managers and invites), clients, brands, deals and Aff Platforms tables, API routes, roles, cookies, first login | [backend.md](references/backend.md) |
 | Client routes, auth context, CSS tokens, page pattern | [client.md](references/client.md) |
 | Env vars, database paths, local dev, Node version | [operations.md](references/operations.md) |
 

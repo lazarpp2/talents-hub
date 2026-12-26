@@ -86,6 +86,16 @@ export function getDb() {
         api_token         TEXT,
         created_at        TEXT DEFAULT (datetime('now')),
         updated_at        TEXT DEFAULT (datetime('now'))
+      );
+
+      -- api_docs_url is nullable though validateAffPlatform requires it: migrations are
+      -- additive only, so a NOT NULL could not be relaxed later.
+      CREATE TABLE IF NOT EXISTS aff_platforms (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        name         TEXT NOT NULL,
+        api_docs_url TEXT,
+        created_at   TEXT DEFAULT (datetime('now')),
+        updated_at   TEXT DEFAULT (datetime('now'))
       )
     `)
     addUserColumns(db)

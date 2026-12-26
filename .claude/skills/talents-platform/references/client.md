@@ -16,7 +16,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with details and delete |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
-| `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Placeholder |
+| `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
 | `*` | | Redirects to `/` |
 
 `ProtectedRoute` (in `App.jsx`) renders nothing while loading and redirects to `/login` without a
@@ -41,7 +41,7 @@ would otherwise be highlighted.
 
 `ConfigurationsPage` is for admins only. It has the title, a tab bar of `NavLink`s
 (`<nav aria-label="Configurations">`: "Managers" and "Aff Systems") and an `<Outlet />` for the
-nested page, whose heading is an `<h2>`. `AffSystemsPage` is a placeholder.
+nested page, whose heading is an `<h2>`.
 
 ## Clients page
 
@@ -71,8 +71,8 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 ### Dialogs
 
 `ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
-`ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with
-`onClose` on the element so Escape works. A click outside does not close them, which in the form
+`ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog` and
+`ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
 - **StrictMode:** never call `close()` in the effect cleanup. The effect runs twice in development,
@@ -131,6 +131,18 @@ server in a URL or written to access logs.
 | `components/ManagerFormDialog.jsx` | `{ onClose, onCreated }`: name and email, then `POST /api/managers`. `onCreated({ manager, invite_token })` is called even if the dialog was cancelled meanwhile. Mounted only while open |
 | `components/InviteLinkDialog.jsx` | `{ manager, token, onClose }`: the link with "Copy link"; if copying fails, the field's text is selected. Keyed by token |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/managers/:id`. Keyed by manager id |
+
+## Aff Systems page
+
+`AffSystemsPage` (under Configurations) loads `GET /api/aff-platforms` once on mount and owns
+`platforms` (`null` until loaded), `adding` and `error`. The list is shown newest first. A new
+platform is put first, even if the form was cancelled while the request ran. Platforms cannot be
+edited or deleted.
+
+| File | What it does |
+|---|---|
+| `components/AffPlatformsTable.jsx` | `{ platforms }`: name and API documentation link. A `null` link shows as a dash |
+| `components/AffPlatformFormDialog.jsx` | `{ onClose, onCreated }`: name and API documentation link, then `POST /api/aff-platforms`. `onCreated(platform)` is called even if the dialog was cancelled meanwhile. Mounted only while open |
 
 ## Invite page
 

@@ -5,8 +5,8 @@ and CSS Modules in `client/`, built into `dist/` by `npm run build` and served o
 `/` is a "coming soon" page, `/login` is sign-in for the admin and managers (first login continues to `/set-password`),
 `/invite` is where an invited manager accepts their link and chooses a password, and `/app` is the
 signed-in area, with a placeholder dashboard, a Clients page, a Brands page, a Deals page and an
-admin-only Configurations section (Managers, and a placeholder for Aff Systems). The wider product
-is not defined yet.
+admin-only Configurations section (Managers, and Aff Systems, where Aff Platforms are added). The
+wider product is not defined yet.
 
 ## Start here
 

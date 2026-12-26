@@ -10,7 +10,7 @@
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
 - `server/services/clients.service.js`: client queries, `toPublicClient` and `validateClient`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
-- `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients, brands and deals.
+- `server/services/links.js`: `isBlank` and `normalizeLink`, the link check for clients, brands, deals and Aff Platforms.
 - `server/services/text.js`: `optionalText`, the check for optional text on brands and deals.
 - `server/services/brands.service.js`: brand queries, `toPublicBrand`, `getBrandWithToken` and `validateBrand`.
 - `server/routes/brands.routes.js`: the `/api/brands` routes, all behind `requireAuth`.
@@ -18,6 +18,8 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
+- `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
+- `server/routes/affPlatforms.routes.js`: the `/api/aff-platforms` routes, all behind `requireAuth` and `requireAdmin`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
@@ -25,6 +27,7 @@
 - `server/test/brands.test.js`: the brands routes and their validation.
 - `server/test/deals.test.js`: the deals routes, their validation and the client delete guard.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
+- `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/invite.test.js`: redeeming an invite link, through to the manager's first password and sign-in.
 
 ## Schema: `users`
@@ -91,8 +94,8 @@ fields are `null`.
 
 ### Link rule
 
-Client links, a brand's `base_url` and a deal's `base_url` become clickable, so `validateClient`,
-`validateBrand` and `validateDeal` must never let `javascript:` or similar through. The check is `normalizeLink` in `server/services/links.js`.
+Client links, a brand's `base_url`, a deal's `base_url` and an Aff Platform's `api_docs_url` become
+clickable, so `validateClient`, `validateBrand`, `validateDeal` and `validateAffPlatform` must never let `javascript:` or similar through. The check is `normalizeLink` in `server/services/links.js`.
 Each link is trimmed, at most 500 characters (both as typed and as stored), and gets `https://` in front unless it already starts
 with `scheme://`. It must then parse with `new URL()`, use `http:` or `https:` and have a hostname
 containing a dot, with no username or password (so email addresses are rejected). `url.href` is stored. Any new link field must go through the same check.
@@ -150,6 +153,25 @@ They are read through a `JOIN`, not stored, so a rename shows on the client's or
 Foreign keys are enforced (better-sqlite3 turns `PRAGMA foreign_keys` on), and there is no
 `ON DELETE` clause: a client or brand that has deals cannot be deleted.
 
+## Schema: `aff_platforms`
+
+An affiliate system, such as Affilka.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `name` | `TEXT NOT NULL` | 1 to 100 characters, trimmed. Duplicates allowed |
+| `api_docs_url` | `TEXT` | "API Documentation". Link (see the link rule) |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | |
+
+`api_docs_url` is nullable although `validateAffPlatform` requires it: migrations are additive only, so
+a `NOT NULL` could not be relaxed later.
+
+`toPublicAffPlatform(row)` gives every column, and `null` for no row.
+
+`brands.aff_platform` is separate free text, not linked to this table.
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -178,6 +200,8 @@ Every API response is `{ data, error }`.
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
 | `DELETE /api/managers/:id` | 200 `data: { id }`, with `id` a number. Permanent. Managers only | 401; 403; 404 `Manager not found` |
+| `GET /api/aff-platforms` | 200 `data:` every Aff Platform, newest first | 401; 403 |
+| `POST /api/aff-platforms` `{ name, api_docs_url }` | 201 `data:` the new Aff Platform | 401; 403; 400 with the message for the first invalid field |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login`, `invite` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
@@ -186,8 +210,8 @@ Every API response is `{ data, error }`.
   wrong password or wrong setup code.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found` or `Manager not found`.
-- 403 is `Only an admin can do this.`. Only `/api/managers` is limited to the admin: managers may use
-  clients, brands and deals.
+- 403 is `Only an admin can do this.`. Only `/api/managers` and `/api/aff-platforms` are limited to
+  the admin: managers may use clients, brands and deals.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands and no `PUT` route for deals.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).
