@@ -96,6 +96,20 @@ export function getDb() {
         api_docs_url TEXT,
         created_at   TEXT DEFAULT (datetime('now')),
         updated_at   TEXT DEFAULT (datetime('now'))
+      );
+
+      -- The business's own details: a single row, id 1, written by payment-details saves.
+      CREATE TABLE IF NOT EXISTS payment_details (
+        id              INTEGER PRIMARY KEY,
+        crypto_currency TEXT,
+        crypto_wallet   TEXT,
+        crypto_network  TEXT,
+        bank_company    TEXT,
+        bank_iban       TEXT,
+        bank_address    TEXT,
+        bank_tax_id     TEXT,
+        created_at      TEXT DEFAULT (datetime('now')),
+        updated_at      TEXT DEFAULT (datetime('now'))
       )
     `)
     addUserColumns(db)

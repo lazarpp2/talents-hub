@@ -20,6 +20,8 @@
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
 - `server/routes/affPlatforms.routes.js`: the `/api/aff-platforms` routes, all behind `requireAuth`, and `POST` also behind `requireAdmin`.
+- `server/services/paymentDetails.service.js`: `getPaymentDetails`, `saveCrypto`, `saveBank`, `validateCrypto` and `validateBank`.
+- `server/routes/paymentDetails.routes.js`: the `/api/payment-details` routes, all behind `requireAuth` and `requireAdmin`.
 - `shared/clientOptions.js`, `shared/countries.js`: the allowed option values and country codes.
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
@@ -28,6 +30,7 @@
 - `server/test/deals.test.js`: the deals routes, their validation and the client delete guard.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
+- `server/test/paymentDetails.test.js`: the payment details routes and their validation.
 - `server/test/invite.test.js`: redeeming an invite link, through to the manager's first password and sign-in.
 
 ## Schema: `users`
@@ -174,6 +177,31 @@ a `NOT NULL` could not be relaxed later.
 as plain text, not as a foreign key, and `validateBrand` does not check it against this table, so
 older brands can hold other names.
 
+## Schema: `payment_details`
+
+The business's own payment details, in two boxes: Crypto and Bank.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY` | Always `1` |
+| `crypto_currency` | `TEXT` | Optional, up to 100 characters |
+| `crypto_wallet` | `TEXT` | Optional, up to 255 characters, no spaces. Letter case is kept |
+| `crypto_network` | `TEXT` | Optional, up to 100 characters |
+| `bank_company` | `TEXT` | Optional, up to 100 characters |
+| `bank_iban` | `TEXT` | Optional IBAN (see below) |
+| `bank_address` | `TEXT` | Optional, up to 255 characters. May hold line breaks |
+| `bank_tax_id` | `TEXT` | "TAX ID". Optional, up to 100 characters |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by each later save |
+
+There is a single row, `id` 1, created by the first save. Fields are trimmed, and a blank one is
+`NULL`. `validateCrypto` and `validateBank` enforce the limits. An IBAN is at most 100 characters as
+typed; spaces are removed and it is uppercased, and it must then be two letters, two digits and 11 to
+30 letters or digits that pass the mod-97 check.
+
+The API gives `{ crypto: { currency, wallet, network }, bank: { company, iban, address, tax_id } }`,
+with `null` for every field not yet saved. Never log these values or put them in an error.
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -204,6 +232,9 @@ Every API response is `{ data, error }`.
 | `DELETE /api/managers/:id` | 200 `data: { id }`, with `id` a number. Permanent. Managers only | 401; 403; 404 `Manager not found` |
 | `GET /api/aff-platforms` | 200 `data:` every Aff Platform, newest first | 401 |
 | `POST /api/aff-platforms` `{ name, api_docs_url }` | 201 `data:` the new Aff Platform | 401; 403; 400 with the message for the first invalid field |
+| `GET /api/payment-details` | 200 `data: { crypto, bank }`, sent with `Cache-Control: no-store` | 401; 403 |
+| `PUT /api/payment-details/crypto` `{ currency, wallet, network }` | 200 `data: { currency, wallet, network }`. Replaces every crypto field: one left out is cleared. The bank box is unchanged | 401; 403; 400 with the message for the first invalid field |
+| `PUT /api/payment-details/bank` `{ company, iban, address, tax_id }` | 200 `data: { company, iban, address, tax_id }`. Replaces every bank field: one left out is cleared. The crypto box is unchanged | 401; 403; 400 with the message for the first invalid field |
 | any other `/api/*` | | 404 `Not found` |
 
 - `login`, `invite` and `set-password` each allow 10 requests per 15 minutes per client, counted separately.
@@ -212,8 +243,9 @@ Every API response is `{ data, error }`.
   wrong password or wrong setup code.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found` or `Manager not found`.
-- 403 is `Only an admin can do this.`. Only `/api/managers` and `POST /api/aff-platforms` are limited to
-  the admin: managers may use clients, brands and deals, and may list the Aff Platforms.
+- 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
+  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands and deals, and
+  may list the Aff Platforms.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands and no `PUT` route for deals.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).

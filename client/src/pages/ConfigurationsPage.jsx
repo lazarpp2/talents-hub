@@ -12,6 +12,7 @@ export default function ConfigurationsPage() {
       <nav className={styles.tabs} aria-label="Configurations">
         <NavLink to="/app/configurations/managers" className={tabClass}>Managers</NavLink>
         <NavLink to="/app/configurations/aff-systems" className={tabClass}>Aff Systems</NavLink>
+        <NavLink to="/app/configurations/payment-details" className={tabClass}>Payment Details</NavLink>
       </nav>
       <Outlet />
     </div>

@@ -7,6 +7,7 @@ import brandsRoutes from './routes/brands.routes.js'
 import dealsRoutes from './routes/deals.routes.js'
 import managersRoutes from './routes/managers.routes.js'
 import affPlatformsRoutes from './routes/affPlatforms.routes.js'
+import paymentDetailsRoutes from './routes/paymentDetails.routes.js'
 
 const distDir = fileURLToPath(new URL('../dist', import.meta.url))
 
@@ -28,6 +29,7 @@ app.use('/api/brands', brandsRoutes)
 app.use('/api/deals', dealsRoutes)
 app.use('/api/managers', managersRoutes)
 app.use('/api/aff-platforms', affPlatformsRoutes)
+app.use('/api/payment-details', paymentDetailsRoutes)
 
 app.use('/api', (_req, res) => res.status(404).json({ data: null, error: 'Not found' }))
 

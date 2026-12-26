@@ -17,6 +17,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
+| `/app/configurations/payment-details` | `PaymentDetailsPage.jsx` | The business's own crypto and bank details, edited in place |
 | `*` | | Redirects to `/` |
 
 `ProtectedRoute` (in `App.jsx`) renders nothing while loading and redirects to `/login` without a
@@ -40,7 +41,7 @@ would otherwise be highlighted.
 ## Configurations section
 
 `ConfigurationsPage` is for admins only. It has the title, a tab bar of `NavLink`s
-(`<nav aria-label="Configurations">`: "Managers" and "Aff Systems") and an `<Outlet />` for the
+(`<nav aria-label="Configurations">`: "Managers", "Aff Systems" and "Payment Details") and an `<Outlet />` for the
 nested page, whose heading is an `<h2>`.
 
 ## Clients page
@@ -145,6 +146,17 @@ edited or deleted.
 |---|---|
 | `components/AffPlatformsTable.jsx` | `{ platforms }`: name and API documentation link. A `null` link shows as a dash |
 | `components/AffPlatformFormDialog.jsx` | `{ onClose, onCreated }`: name and API documentation link, then `POST /api/aff-platforms`. `onCreated(platform)` is called even if the dialog was cancelled meanwhile. Mounted only while open |
+
+## Payment Details page
+
+`PaymentDetailsPage` (under Configurations) loads `GET /api/payment-details` once on mount and owns
+`details` (`null` until loaded) and `error`. It holds the business's own payment details, in two
+boxes: Crypto and Bank. No form is shown until the load succeeds: a save replaces the whole box, so
+a form that starts empty could erase saved details.
+
+| File | What it does |
+|---|---|
+| `components/PaymentDetailsForm.jsx` | `{ title, path, fields, values }`: one box, with its own form, "Save", "Saved" and error. `fields` is a list of `{ name, label, maxLength, multiline }`. Sends the whole box with `PUT` to `path` and shows the returned object, so what was stored. The fields are disabled during a save |
 
 ## Invite page
 
