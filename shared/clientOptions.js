@@ -11,6 +11,10 @@ export const PAYMENT_TYPES = [
   { value: 'bank', label: 'Bank' },
   { value: 'crypto', label: 'Crypto' },
 ]
+export const BRAND_CURRENCIES = [
+  { value: 'USD', label: 'USD' },
+  { value: 'EUR', label: 'EUR' },
+]
 export const PAYMENT_RECIPIENTS = [
   { value: 'talents', label: 'Talents' },
   { value: 'streamer', label: 'Streamer' },

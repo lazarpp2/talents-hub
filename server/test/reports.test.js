@@ -119,6 +119,7 @@ function brandId(brand) {
       base_url: 'https://brand.example.com/',
       main_geos: ['US'],
       payment_type: 'bank',
+      currency: 'USD',
     }).value
     brandIds.set(brand, createBrand(value).id)
   }

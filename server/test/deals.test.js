@@ -60,6 +60,7 @@ const BRAND = {
   base_url: 'https://acme.example.com/',
   main_geos: ['US'],
   payment_type: 'bank',
+  currency: 'USD',
 }
 
 const OPTIONAL = [

@@ -7,7 +7,7 @@ const DEFAULT_DB_PATH = fileURLToPath(new URL('../../data/talents.db', import.me
 
 let db
 
-// Both functions below ALTER rather than edit CREATE TABLE: CREATE TABLE IF NOT EXISTS leaves an
+// The functions below ALTER rather than edit CREATE TABLE: CREATE TABLE IF NOT EXISTS leaves an
 // existing database unchanged, so a column added there would never reach it.
 function addUserColumns(database) {
   const existing = new Set(database.pragma('table_info(users)').map(column => column.name))
@@ -25,6 +25,13 @@ function addDealColumns(database) {
     database.exec(
       'ALTER TABLE deals ADD COLUMN payment_method_id INTEGER REFERENCES client_payment_methods(id)',
     )
+  }
+}
+
+function addBrandColumns(database) {
+  const existing = new Set(database.pragma('table_info(brands)').map(column => column.name))
+  if (!existing.has('currency')) {
+    database.exec('ALTER TABLE brands ADD COLUMN currency TEXT')
   }
 }
 
@@ -144,6 +151,7 @@ export function getDb() {
     `)
     addUserColumns(db)
     addDealColumns(db)
+    addBrandColumns(db)
   }
   return db
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import jwt from 'jsonwebtoken'
 
 // Set before the app is imported, so nothing reads the real database or secrets.
@@ -13,6 +14,29 @@ Object.assign(process.env, {
   JWT_SECRET: 'test-secret',
 })
 
+// The brands table as it was before currency, with one brand. It has to exist before the first
+// getDb() call, so that call runs the migration on it.
+const oldDb = new Database(process.env.DB_PATH)
+oldDb.exec(`
+  CREATE TABLE brands (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    brand           TEXT NOT NULL,
+    base_url        TEXT NOT NULL,
+    aff_platform    TEXT,
+    api_token       TEXT,
+    main_geos       TEXT NOT NULL,
+    telegram        TEXT,
+    financial_email TEXT,
+    payment_type    TEXT NOT NULL,
+    created_at      TEXT DEFAULT (datetime('now')),
+    updated_at      TEXT DEFAULT (datetime('now'))
+  )
+`)
+oldDb
+  .prepare('INSERT INTO brands (brand, base_url, main_geos, payment_type) VALUES (?, ?, ?, ?)')
+  .run('Old', 'https://old.example.com/', '["US"]', 'crypto')
+oldDb.close()
+
 const { app } = await import('../app.js')
 const { getDb } = await import('../db/database.js')
 
@@ -21,6 +45,7 @@ const REQUIRED = {
   base_url: 'https://acme.example.com/',
   main_geos: ['US'],
   payment_type: 'bank',
+  currency: 'USD',
 }
 
 const FULL = {
@@ -30,6 +55,7 @@ const FULL = {
   main_geos: ['CA', 'GB'],
   telegram: '@acme',
   financial_email: 'finance@example.com',
+  currency: 'EUR',
 }
 
 let server
@@ -77,6 +103,24 @@ async function assertRejected(overrides, error) {
 const allRows = () => getDb().prepare('SELECT * FROM brands ORDER BY id').all()
 
 const NOT_FOUND = { data: null, error: 'Brand not found' }
+
+test('an existing brands table gains a null currency and keeps its rows', async () => {
+  const columns = getDb().pragma('table_info(brands)').map(column => column.name)
+  assert.ok(columns.includes('currency'))
+
+  const [row, ...rest] = allRows()
+  assert.equal(rest.length, 0)
+  assert.equal(row.brand, 'Old')
+  assert.equal(row.base_url, 'https://old.example.com/')
+  assert.equal(row.main_geos, '["US"]')
+  assert.equal(row.payment_type, 'crypto')
+  assert.equal(row.currency, null)
+
+  const res = await call('GET')
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data[0].currency, null)
+  getDb().prepare('DELETE FROM brands').run()
+})
 
 test('every route without a cookie returns 401 and changes nothing', async () => {
   const { data } = (await create({ api_token: 'test-token' })).body
@@ -148,6 +192,7 @@ test('each missing required field returns its message', async () => {
     base_url: 'Base URL is required',
     main_geos: 'Choose at least one main GEO',
     payment_type: 'Choose a payment type',
+    currency: 'Choose a currency',
   }
   for (const [key, message] of Object.entries(messages)) {
     await assertRejected({ [key]: undefined }, message)
@@ -160,6 +205,8 @@ test('invalid values are rejected', async () => {
   await assertRejected({ api_token: 5 }, 'API Token is not valid')
   await assertRejected({ financial_email: 'nope' }, 'Financial Email is not valid')
   await assertRejected({ payment_type: 'cash' }, 'Choose a payment type')
+  await assertRejected({ currency: 'GBP' }, 'Choose a currency')
+  await assertRejected({ currency: 'usd' }, 'Choose a currency')
   await assertRejected({ main_geos: [] }, 'Choose at least one main GEO')
   await assertRejected({ main_geos: 'FR' }, 'Choose at least one main GEO')
   await assertRejected({ main_geos: ['XX'] }, 'Main GEOs contains an unknown country')
@@ -185,6 +232,7 @@ test('PUT replaces the fields, keeps id and created_at, and changes the token', 
     telegram: '@globex',
     financial_email: 'money@example.com',
     payment_type: 'bank',
+    currency: 'EUR',
   }
   const res = await call('PUT', { id: data.id, body: { ...replacement, id: 9999, created_at: 'x' } })
   assert.equal(res.status, 200)

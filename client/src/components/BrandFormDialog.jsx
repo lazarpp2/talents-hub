@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
-import { PAYMENT_TYPES } from '../../../shared/clientOptions.js'
+import { BRAND_CURRENCIES, PAYMENT_TYPES } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import CountryMultiSelect from './CountryMultiSelect.jsx'
 import styles from './BrandFormDialog.module.css'
@@ -14,6 +14,7 @@ const EMPTY_FORM = {
   telegram: '',
   financial_email: '',
   payment_type: '',
+  currency: '',
 }
 
 // The saved brand as form values: the inputs need strings, not null.
@@ -198,6 +199,21 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
             >
               <option value="" disabled>Select…</option>
               {PAYMENT_TYPES.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="brand-currency">Currency *</label>
+            <select
+              id="brand-currency"
+              className={styles.input}
+              value={form.currency}
+              onChange={e => set('currency', e.target.value)}
+              required
+            >
+              <option value="" disabled>Select…</option>
+              {BRAND_CURRENCIES.map(option => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>

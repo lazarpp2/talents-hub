@@ -123,9 +123,9 @@ reset; a saved one is replaced in place. If no brand then has the filtered GEO, 
 
 | File | What it does |
 |---|---|
-| `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs, payment type and Telegram. The eye button calls `onView(brand)` |
+| `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs, payment type, currency (a dash when `null`) and Telegram. The eye button calls `onView(brand)` |
 | `components/BrandFilters.jsx` | `{ brands, filters, onChange }`: Search, Main GEO (those in use), Payment Type, Clear filters. Exports `EMPTY_FILTERS` |
-| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing. Loads `GET /api/aff-platforms` for the Aff Platform select |
+| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing. Loads `GET /api/aff-platforms` for the Aff Platform select. Currency is required, with nothing preselected, so a brand saved without one needs a choice at its next edit |
 
 The details dialog first loads `GET /api/brands/:id`, because the list has no `api_token`. The form
 is not shown until that succeeds: `PUT` replaces the whole brand, so saving a form built from the

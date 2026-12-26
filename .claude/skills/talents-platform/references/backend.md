@@ -4,7 +4,7 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users` and `deals` columns.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `deals` and `brands` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
@@ -31,7 +31,7 @@
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
-- `server/test/brands.test.js`: the brands routes and their validation.
+- `server/test/brands.test.js`: the brands routes, their validation and the `brands` column migration.
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client and payment method delete guards.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
@@ -126,6 +126,9 @@ containing a dot, with no username or password (so email addresses are rejected)
 | `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `updateBrand` |
+| `currency` | `TEXT` | A `BRAND_CURRENCIES` value, `USD` or `EUR`. Required when a brand is created or edited; `NULL` on brands created before the column existed |
+
+`getDb()` adds `currency` with `ALTER TABLE`; it is not in the `CREATE TABLE` statement.
 
 There are no `CHECK` or `UNIQUE` constraints. Options are enforced by `validateBrand`.
 

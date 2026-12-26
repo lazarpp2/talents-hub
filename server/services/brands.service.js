@@ -1,5 +1,5 @@
 import { getDb } from '../db/database.js'
-import { PAYMENT_TYPES } from '../../shared/clientOptions.js'
+import { BRAND_CURRENCIES, PAYMENT_TYPES } from '../../shared/clientOptions.js'
 import { COUNTRY_CODES } from '../../shared/countries.js'
 import { isBlank, normalizeLink } from './links.js'
 import { optionalText } from './text.js'
@@ -24,6 +24,7 @@ export function toPublicBrand(row) {
     telegram: row.telegram,
     financial_email: row.financial_email,
     payment_type: row.payment_type,
+    currency: row.currency,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -49,10 +50,10 @@ export function createBrand(value) {
     .prepare(
       `INSERT INTO brands (
          brand, base_url, aff_platform, api_token, main_geos, telegram, financial_email,
-         payment_type
+         payment_type, currency
        ) VALUES (
          @brand, @base_url, @aff_platform, @api_token, @main_geos, @telegram, @financial_email,
-         @payment_type
+         @payment_type, @currency
        )`,
     )
     .run(toColumns(value))
@@ -67,6 +68,7 @@ export function updateBrand(id, value) {
          brand = @brand, base_url = @base_url, aff_platform = @aff_platform,
          api_token = @api_token, main_geos = @main_geos, telegram = @telegram,
          financial_email = @financial_email, payment_type = @payment_type,
+         currency = @currency,
          updated_at = datetime('now')
        WHERE id = @id`,
     )
@@ -117,6 +119,11 @@ export function validateBrand(body) {
     return { error: 'Choose a payment type' }
   }
   value.payment_type = input.payment_type
+
+  if (!BRAND_CURRENCIES.some(option => option.value === input.currency)) {
+    return { error: 'Choose a currency' }
+  }
+  value.currency = input.currency
 
   return { value }
 }
