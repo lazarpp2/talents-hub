@@ -1,4 +1,5 @@
 import { FaEye } from 'react-icons/fa6'
+import { PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import CountryFlag from './CountryFlag.jsx'
 import styles from './BrandsTable.module.css'
 
@@ -13,6 +14,7 @@ export default function BrandsTable({ brands, onView }) {
             <th scope="col">Brand</th>
             <th scope="col">URL</th>
             <th scope="col">Main GEOs</th>
+            <th scope="col">Payment Type</th>
             <th scope="col">Telegram</th>
             <th scope="col"><span className={styles.visuallyHidden}>Actions</span></th>
           </tr>
@@ -37,6 +39,7 @@ export default function BrandsTable({ brands, onView }) {
                   {brand.main_geos.map(code => <CountryFlag key={code} code={code} />)}
                 </div>
               </td>
+              <td>{labelFor(PAYMENT_TYPES, brand.payment_type)}</td>
               <td>
                 {brand.telegram
                   ? <span className={styles.truncate} title={brand.telegram}>{brand.telegram}</span>

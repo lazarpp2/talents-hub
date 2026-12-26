@@ -69,7 +69,7 @@ reset; a saved one is replaced in place. If no brand then has the filtered GEO, 
 
 | File | What it does |
 |---|---|
-| `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs and Telegram. The eye button calls `onView(brand)` |
+| `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs, payment type and Telegram. The eye button calls `onView(brand)` |
 | `components/BrandFilters.jsx` | `{ brands, filters, onChange }`: Search, Main GEO (those in use), Payment Type, Clear filters. Exports `EMPTY_FILTERS` |
 | `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing |
 
