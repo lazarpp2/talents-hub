@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import GenerateOurInvoiceDialog from '../components/GenerateOurInvoiceDialog.jsx'
 import RevenueTable from '../components/RevenueTable.jsx'
 import { request } from '../lib/api.js'
+import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTabPage.module.css'
 
 export default function RevenuePage() {
@@ -10,6 +11,9 @@ export default function RevenuePage() {
   const [error, setError] = useState('')
   // The row an invoice is being generated for, or null.
   const [generating, setGenerating] = useState(null)
+  const [accumulating, setAccumulating] = useState(false)
+  // Kept apart from `error`, which replaces the table.
+  const [accumulateError, setAccumulateError] = useState('')
 
   const load = useCallback(async () => {
     setError('')
@@ -25,6 +29,22 @@ export default function RevenuePage() {
     load()
   }, [load])
 
+  async function handleAccumulate(row) {
+    setAccumulateError('')
+    setAccumulating(true)
+    try {
+      await request('/api/our-invoices/accumulate', {
+        method: 'POST',
+        body: { source: row.source, source_id: row.source_id },
+      })
+      await load()
+    } catch (err) {
+      setAccumulateError(err.message)
+    } finally {
+      setAccumulating(false)
+    }
+  }
+
   function renderContent() {
     if (error) {
       return (
@@ -38,11 +58,18 @@ export default function RevenuePage() {
     if (rows.length === 0) {
       return (
         <p className={styles.muted}>
-          No revenue yet. Generate a Fix Fee invoice in <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link> or close a month in <Link className={styles.link} to="/app/invoicing/month-closure">Month Closure</Link>.
+          No revenue yet. Generate a Fix Fee invoice in <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link> or close a month in <Link className={styles.link} to="/app/invoicing/month-closure">Month Closure</Link>. Rows you accumulated are in <Link className={styles.link} to="/app/our-invoices/accumulated">Accumulated Revenue</Link>.
         </p>
       )
     }
-    return <RevenueTable rows={rows} onGenerate={setGenerating} />
+    return (
+      <RevenueTable
+        rows={rows}
+        onGenerate={setGenerating}
+        onAccumulate={handleAccumulate}
+        accumulating={accumulating}
+      />
+    )
   }
 
   return (
@@ -55,11 +82,16 @@ export default function RevenuePage() {
           )}
         </div>
       </div>
+      {accumulateError && <p className={styles.error} role="alert">{accumulateError}</p>}
       {renderContent()}
       {generating && (
         <GenerateOurInvoiceDialog
           key={`${generating.source}-${generating.source_id}`}
           item={generating}
+          subtitle={`${generating.streamer} · ${generating.brand} · ${formatMonth(generating.month)}`}
+          type={generating.source === 'fix_fee' ? 'Fix Fee' : 'Revenue'}
+          path="/api/our-invoices"
+          body={{ source: generating.source, source_id: generating.source_id }}
           onClose={() => setGenerating(null)}
           onSaved={load}
         />

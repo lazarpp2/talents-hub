@@ -202,9 +202,11 @@ export function getDb() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_month_closures_deal_month
         ON month_closures(deal_id, month);
 
-      -- Talents' own invoice to a brand, for 10% of a Fix Fee invoice or of a closed month. Everything
-      -- it shows is copied here, like invoices. Exactly one of invoice_id and month_closure_id is
-      -- set, and the unique indexes make a double invoice impossible.
+      -- Talents' own invoice to a brand, for 10% of a Fix Fee invoice, of a closed month or of a
+      -- brand's accumulated total. Everything it shows is copied here, like invoices. An invoice for
+      -- one row has exactly one of invoice_id and month_closure_id, and the unique indexes make a
+      -- double invoice impossible. An accumulated invoice has neither: its rows are in
+      -- accumulated_revenue.
       CREATE TABLE IF NOT EXISTS our_invoices (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
         source           TEXT NOT NULL,
@@ -223,7 +225,27 @@ export function getDb() {
         created_at       TEXT DEFAULT (datetime('now'))
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_our_invoices_invoice ON our_invoices(invoice_id);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_our_invoices_closure ON our_invoices(month_closure_id)
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_our_invoices_closure ON our_invoices(month_closure_id);
+
+      -- A revenue row moved to Accumulated Revenue. The figures are copied here. our_invoice_id is
+      -- NULL until the brand's total is invoiced. Exactly one of invoice_id and month_closure_id is
+      -- set, and the unique indexes make it impossible to accumulate a row twice.
+      CREATE TABLE IF NOT EXISTS accumulated_revenue (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        source           TEXT NOT NULL,
+        invoice_id       INTEGER REFERENCES invoices(id),
+        month_closure_id INTEGER REFERENCES month_closures(id),
+        brand_id         INTEGER NOT NULL REFERENCES brands(id),
+        month            TEXT NOT NULL,
+        streamer         TEXT NOT NULL,
+        amount           REAL NOT NULL,
+        currency         TEXT NOT NULL,
+        our_invoice_id   INTEGER REFERENCES our_invoices(id),
+        created_at       TEXT DEFAULT (datetime('now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_accumulated_revenue_invoice ON accumulated_revenue(invoice_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_accumulated_revenue_closure ON accumulated_revenue(month_closure_id);
+      CREATE INDEX IF NOT EXISTS idx_accumulated_revenue_our_invoice ON accumulated_revenue(our_invoice_id)
     `)
     addUserColumns(db)
     addDealColumns(db)

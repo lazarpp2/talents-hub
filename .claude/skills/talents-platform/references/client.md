@@ -26,6 +26,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/our-invoices` | `OurInvoicesPage.jsx` | Our Invoices tabs, for admins and managers. Redirects to `revenue` |
 | `/app/our-invoices/revenue` | `RevenuePage.jsx` | Talents' 10% of each Fix Fee invoice and closed deal month |
+| `/app/our-invoices/accumulated` | `AccumulatedRevenuePage.jsx` | Accumulated rows, one total per brand and currency |
 | `/app/our-invoices/invoices/:id` | `OurInvoicePage.jsx` | One of Talents' own invoices, printable, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
@@ -268,7 +269,7 @@ open for.
 above the nested invoicing routes, so the tabs still work. Its root is `<main>`.
 
 Its props, with their defaults for AFF invoices: `apiPath` (`/api/invoices`), `backTo`
-(`/app/invoicing/invoices`), `backLabel` (`Invoices`) and `describe(invoice)`, which returns the line
+(`/app/invoicing/invoices`), `backLabel` (`Invoices`) and `describe(item)`, which returns a line
 item's text without the streamer (`describeAffInvoice`).
 
 It loads `GET <apiPath>/:id` when the id changes, with "Try again", and ignores the answer of an
@@ -279,9 +280,11 @@ library.
 
 The document shows the number and date of issue, "Bill to" (the brand's company), "Pay to" (the
 streamer or "Talents", with the non-null payment fields in full; "Talents" whenever `receiver` is not
-`streamer`), one line item (for AFF invoices "Fix Fee — …" for
+`streamer`), one line per item of `invoice.items`, or one line from the invoice itself when it has
+no `items` (for AFF invoices "Fix Fee — …" for
 `fix_fee`, "Services, November 2026 — …" with the closed month for `month_closure`, otherwise
-"Services — …") and "Total due". These values are never logged, stored or put in
+"Services — …") and "Total due", which is always `invoice.amount`. Only an Our Invoices invoice with
+source `accumulated` has `items` (`{ source, month, streamer, amount }`). These values are never logged, stored or put in
 the URL.
 
 Its colors are fixed light values in `ProformaPage.module.css`, not the dark tokens. The print rules
@@ -292,17 +295,30 @@ printing any page.
 ## Our Invoices section
 
 `OurInvoicesPage` has the title, a tab bar (`<nav aria-label="Our Invoices">`) and an `<Outlet />`,
-styled like AFF Invoicing. The tabs are "Revenue" and "Invoices"; Invoices is not built yet (a
-`SoonTab`).
+styled like AFF Invoicing. The tabs are "Revenue", "Accumulated Revenue" and "Invoices"; Invoices is
+not built yet (a `SoonTab`).
 
 `RevenuePage` loads `GET /api/our-invoices/revenue` on mount, with a count and "Try again". The rows
 are shown in the server's order. It owns `generating`, the row `GenerateOurInvoiceDialog` is open for
 (keyed by `source` and `source_id`), and reloads on `onSaved`, so the user stays on the page and the
-row shows its invoice number. When there are no rows, the page links to Fix Fees and Month Closure.
+row shows its invoice number. When there are no rows, the page links to Fix Fees, Month Closure and
+Accumulated Revenue.
+
+"Accumulate" posts `{ source, source_id }` to `/api/our-invoices/accumulate`, without a confirmation,
+and reloads; the row leaves Revenue and comes back with its invoice number once the brand's total is
+invoiced. While it runs (`accumulating`), every Accumulate and "Generate Invoice +" button is
+disabled. A failure shows above the table, which stays.
+
+`AccumulatedRevenuePage` loads `GET /api/our-invoices/accumulated` on mount, with a count and "Try
+again". It opens the same dialog for a brand's total (type "Accumulated Revenue", keyed by `brand_id`
+and `currency`), posting `{ brand_id, currency, amount }`, the amount shown, to
+`/api/our-invoices/accumulated`, and reloads on `onSaved`. The brand then leaves the list, so a status
+line says to open the invoice from its rows in Revenue, until another dialog is opened.
 
 | File | What it does |
 |---|---|
-| `components/RevenueTable.jsx` | `{ rows, onGenerate }`: streamer, brand, month, type ("Fix Fee" or "Revenue"), amount (negative in red) and either "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Nothing to invoice") when the amount is 0 or less, or the invoice number with an eye link to it. Rows are keyed by `source` and `source_id`, as `source_id` is unique only within a source |
+| `components/RevenueTable.jsx` | `{ rows, onGenerate, onAccumulate, accumulating }`: streamer, brand, month, type ("Fix Fee" or "Revenue"), amount (negative in red) and either "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Nothing to invoice") when the amount is 0 or less, preceded by "Accumulate", which calls `onAccumulate(row)` and is disabled ("Nothing to accumulate") then too (both are also disabled while `accumulating`), or the invoice number with an eye link to it. Rows are keyed by `source` and `source_id`, as `source_id` is unique only within a source |
+| `components/AccumulatedRevenueTable.jsx` | `{ rows, onGenerate }`: brand, amount and "Generate Invoice +", which calls `onGenerate(row)`. Rows are keyed by `brand_id` and `currency` |
 
 ### Our Invoices: document and dialog
 
@@ -311,13 +327,15 @@ row shows its invoice number. When there are no rows, the page links to Fix Fees
 Fee, November 2026" for `fix_fee`, "Agency fee, 10% of Revenue, November 2026" for `month_closure`.
 Like the AFF proforma it is a top-level route in its own `ProtectedRoute`.
 
-`components/GenerateOurInvoiceDialog.jsx` (`{ item, onClose, onSaved }`, mounted only while open)
-generates Talents' own invoice for one revenue row. It uses `GenerateInvoiceDialog.module.css`. If
+`components/GenerateOurInvoiceDialog.jsx` (`{ item, subtitle, type, path, body, onClose, onSaved }`,
+mounted only while open) generates Talents' own invoice. `item` needs only `brand`, `amount`,
+`currency` and `missing_brand_fields`; `subtitle` is the text under the title and `type` the text of
+the "Type" field. It uses `GenerateInvoiceDialog.module.css`. If
 `item.missing_brand_fields` is not empty it only says what to add to the brand. Otherwise it is one
 form: Type and Amount, read-only, and a required "Payment method" among the complete ones from
 `GET /api/invoices/talents-payment-methods`, with nothing preselected. An admin can add an incomplete
 type (`PaymentMethodFormDialog` with `business`), which is then selected. It posts
-`{ source, source_id, payment_type }` to `/api/our-invoices`, then calls `onSaved()`, even if it was
+`{ ...body, payment_type }` to `path`, then calls `onSaved()`, even if it was
 cancelled meanwhile, and `onClose()` only while it is still open.
 
 ## Managers page

@@ -6,6 +6,7 @@ import ClientDetailsPage from './pages/ClientDetailsPage.jsx'
 import ClientPaymentDetailsPage from './pages/ClientPaymentDetailsPage.jsx'
 import ClientProfilePage from './pages/ClientProfilePage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
+import AccumulatedRevenuePage from './pages/AccumulatedRevenuePage.jsx'
 import AffSystemsPage from './pages/AffSystemsPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import ConfigurationsPage from './pages/ConfigurationsPage.jsx'
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="our-invoices" element={<OurInvoicesPage />}>
               <Route index element={<Navigate to="revenue" replace />} />
               <Route path="revenue" element={<RevenuePage />} />
+              <Route path="accumulated" element={<AccumulatedRevenuePage />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

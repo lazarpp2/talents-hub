@@ -5,6 +5,11 @@ import {
   getOurInvoice,
   validateOurInvoice,
   createOurInvoice,
+  validateAccumulation,
+  createAccumulation,
+  listAccumulated,
+  validateAccumulatedInvoice,
+  createAccumulatedInvoice,
 } from '../services/ourInvoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
@@ -24,6 +29,22 @@ router.post('/', (req, res) => {
   const { value, error, status } = validateOurInvoice(req.body)
   if (error) return res.status(status).json({ data: null, error })
   return res.status(201).json({ data: createOurInvoice(value), error: null })
+})
+
+router.get('/accumulated', (_req, res) => res.json({ data: listAccumulated(), error: null }))
+
+// No await here: see createAccumulatedInvoice.
+router.post('/accumulated', (req, res) => {
+  const { value, brand_id, error, status } = validateAccumulatedInvoice(req.body)
+  if (error) return res.status(status).json({ data: null, error })
+  return res.status(201).json({ data: createAccumulatedInvoice(value, brand_id), error: null })
+})
+
+// No await here: see createAccumulation.
+router.post('/accumulate', (req, res) => {
+  const { value, error, status } = validateAccumulation(req.body)
+  if (error) return res.status(status).json({ data: null, error })
+  return res.status(201).json({ data: createAccumulation(value), error: null })
 })
 
 // Carries the payment details, so it must not be cached.

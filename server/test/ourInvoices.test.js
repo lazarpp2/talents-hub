@@ -79,7 +79,7 @@ before(async () => {
 })
 
 beforeEach(() => {
-  for (const table of ['our_invoices', 'invoices', 'month_closures', 'deals']) {
+  for (const table of ['accumulated_revenue', 'our_invoices', 'invoices', 'month_closures', 'deals']) {
     getDb().prepare(`DELETE FROM ${table}`).run()
   }
   updateBrand(brand.id, validateBrand(BRAND).value)
@@ -364,4 +364,311 @@ test('an AFF invoice used by Our Invoices cannot be deleted, and others still ca
   })
   assert.equal((await call('GET', `/invoices/${used.id}`)).status, 200)
   assert.equal((await call('DELETE', `/invoices/${free.id}`)).status, 200)
+})
+
+const accumulate = (source, source_id, options) =>
+  call('POST', '/our-invoices/accumulate', { body: { source, source_id }, ...options })
+
+const accumulated = async () => (await call('GET', '/our-invoices/accumulated')).body.data
+
+const allAccumulated = () =>
+  getDb().prepare('SELECT * FROM accumulated_revenue ORDER BY id').all()
+
+async function assertNotAccumulated(source, source_id, status, error) {
+  const before = allAccumulated()
+  const res = await accumulate(source, source_id)
+  assert.equal(res.status, status, `${source} ${source_id}`)
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(allAccumulated(), before)
+}
+
+async function accumulateClosure(overrides, deal = newDeal()) {
+  const id = closeMonth(deal, overrides)
+  const res = await accumulate('month_closure', id)
+  assert.equal(res.status, 201, res.body.error)
+  return id
+}
+
+test('accumulating without a cookie returns 401, and a manager may accumulate and list', async () => {
+  const closure = closeMonth(newDeal())
+  for (const res of [
+    await call('GET', '/our-invoices/accumulated', { cookie: null }),
+    await accumulate('month_closure', closure, { cookie: null }),
+  ]) {
+    assert.equal(res.status, 401)
+    assert.equal(res.body.data, null)
+  }
+  assert.deepEqual(allAccumulated(), [])
+
+  const res = await accumulate('month_closure', closure, { cookie: managerCookie })
+  assert.equal(res.status, 201)
+  assert.deepEqual(res.body, {
+    data: { source: 'month_closure', source_id: closure },
+    error: null,
+  })
+  const list = await call('GET', '/our-invoices/accumulated', { cookie: managerCookie })
+  assert.equal(list.status, 200)
+  assert.equal(list.body.data.length, 1)
+})
+
+test('accumulated rows of both sources leave the revenue and add up for the brand', async () => {
+  const deal = newDeal()
+  const invoice = await fixFeeInvoice(deal, 100)
+  const closure = closeMonth(deal)
+  assert.equal((await accumulate('fix_fee', invoice.id)).status, 201)
+  assert.equal((await accumulate('month_closure', closure)).status, 201)
+  assert.deepEqual(await revenue(), [])
+  assert.deepEqual(await accumulated(), [
+    {
+      brand_id: brand.id,
+      brand: 'Acme',
+      currency: 'EUR',
+      amount: 60,
+      missing_brand_fields: [],
+    },
+  ])
+})
+
+test('accumulated amounts are added in cents', async () => {
+  await accumulateClosure({ profit: 1 })
+  await accumulateClosure({ profit: 2 })
+  const [total] = await accumulated()
+  assert.equal(total.amount, 0.3)
+})
+
+test('each currency and each brand has its own total, in name order', async () => {
+  await accumulateClosure()
+  const dollars = closeMonth(newDeal())
+  getDb().prepare("UPDATE month_closures SET currency = 'USD' WHERE id = ?").run(dollars)
+  assert.equal((await accumulate('month_closure', dollars)).status, 201)
+  assert.deepEqual(
+    (await accumulated()).map(item => [item.brand, item.currency, item.amount]),
+    [['Acme', 'EUR', 50], ['Acme', 'USD', 50]],
+  )
+
+  const other = createBrand(validateBrand({ ...BRAND, brand: 'aardvark' }).value)
+  await accumulateClosure({ profit: 100 }, newDeal({ brand_id: other.id }))
+  assert.deepEqual(
+    (await accumulated()).map(item => [item.brand_id, item.brand, item.currency]),
+    [
+      [other.id, 'aardvark', 'EUR'],
+      [brand.id, 'Acme', 'EUR'],
+      [brand.id, 'Acme', 'USD'],
+    ],
+  )
+})
+
+test('an accumulated row cannot be accumulated again or invoiced by itself', async () => {
+  const deal = newDeal()
+  const invoice = await fixFeeInvoice(deal, 100)
+  const closure = closeMonth(deal)
+  const message = 'This row is already in Accumulated Revenue.'
+  for (const [source, source_id] of [['fix_fee', invoice.id], ['month_closure', closure]]) {
+    assert.equal((await accumulate(source, source_id)).status, 201)
+    await assertNotAccumulated(source, source_id, 409, message)
+    await assertRejected({ source, source_id, payment_type: 'bank' }, 409, message)
+  }
+})
+
+test('a row whose total is invoiced is listed again with that invoice', async () => {
+  const source_id = await accumulateClosure()
+  const other = closeMonth(newDeal())
+  const { data } = (await generate('month_closure', other)).body
+  getDb().prepare('UPDATE accumulated_revenue SET our_invoice_id = ?').run(data.id)
+
+  const row = (await revenue()).find(item => item.source_id === source_id)
+  assert.deepEqual(row.our_invoice, { id: data.id, number: data.number })
+  assert.deepEqual(await accumulated(), [])
+  const message = 'An invoice has already been generated for this row.'
+  await assertNotAccumulated('month_closure', source_id, 409, message)
+  await assertRejected({ source: 'month_closure', source_id, payment_type: 'bank' }, 409, message)
+})
+
+test('a row that cannot be invoiced cannot be accumulated', async () => {
+  const invoiced = closeMonth(newDeal())
+  assert.equal((await generate('month_closure', invoiced)).status, 201)
+  await assertNotAccumulated(
+    'month_closure',
+    invoiced,
+    409,
+    'An invoice has already been generated for this row.',
+  )
+  for (const profit of [0, -100]) {
+    const id = closeMonth(newDeal(), { profit })
+    await assertNotAccumulated('month_closure', id, 400, 'This row has no amount to invoice')
+  }
+  await assertNotAccumulated('streamer_fee', invoiced, 400, 'Choose a revenue row')
+  await assertNotAccumulated('month_closure', String(invoiced), 400, 'Choose a revenue row')
+  await assertNotAccumulated('month_closure', 999999, 404, 'Revenue row not found')
+})
+
+test('a brand with missing fields can be accumulated and reports them', async () => {
+  updateBrand(brand.id, validateBrand({ ...BRAND, company_name: '', tax_id: '' }).value)
+  await accumulateClosure()
+  const [total] = await accumulated()
+  assert.deepEqual(total.missing_brand_fields, ['Company Name', 'Tax ID'])
+})
+
+test('an accumulated AFF invoice cannot be deleted', async () => {
+  const invoice = await fixFeeInvoice(newDeal(), 100)
+  assert.equal((await accumulate('fix_fee', invoice.id)).status, 201)
+  const res = await call('DELETE', `/invoices/${invoice.id}`)
+  assert.equal(res.status, 409)
+  assert.deepEqual(res.body, {
+    data: null,
+    error: 'This invoice is part of Our Invoices and cannot be deleted.',
+  })
+})
+
+const invoiceTotal = (overrides = {}, options) =>
+  call('POST', '/our-invoices/accumulated', {
+    body: { brand_id: brand.id, currency: 'EUR', amount: 50, payment_type: 'bank', ...overrides },
+    ...options,
+  })
+
+async function assertTotalRejected(overrides, status, error) {
+  const before = [allRows(), allAccumulated()]
+  const res = await invoiceTotal(overrides)
+  assert.equal(res.status, status, JSON.stringify(overrides))
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual([allRows(), allAccumulated()], before)
+}
+
+const CHANGED = 'The accumulated amount has changed. Refresh the page.'
+const NOTHING = 'Nothing is accumulated for this brand'
+
+test('invoicing a total without a cookie returns 401, and a manager may generate one', async () => {
+  await accumulateClosure()
+  const refused = await invoiceTotal({}, { cookie: null })
+  assert.equal(refused.status, 401)
+  assert.equal(refused.body.data, null)
+  assert.deepEqual(allRows(), [])
+  assert.equal((await invoiceTotal({}, { cookie: managerCookie })).status, 201)
+})
+
+test('a total is invoiced as one invoice, and its rows return to the revenue with it', async () => {
+  await accumulateClosure()
+  await accumulateClosure({ profit: 200 })
+  const res = await invoiceTotal({ amount: 70 })
+  assert.equal(res.status, 201, res.body.error)
+  const { data } = res.body
+  assert.match(data.number, /^TH-\d{5}$/)
+  assert.equal(data.source, 'accumulated')
+  assert.equal(data.amount, 70)
+  assert.equal(data.invoice_id, null)
+  assert.equal(data.month_closure_id, null)
+  assert.equal('payment_details' in data, false)
+  assert.deepEqual(await accumulated(), [])
+  assert.deepEqual(
+    (await revenue()).map(row => row.our_invoice),
+    [
+      { id: data.id, number: data.number },
+      { id: data.id, number: data.number },
+    ],
+  )
+})
+
+test('an accumulated invoice lists its items in order, and one for a single row has none', async () => {
+  const deal = newDeal()
+  const fixFee = await fixFeeInvoice(deal, 100)
+  setCreatedAt(fixFee, '2026-02-10 10:00:00')
+  await accumulateClosure({ month: '2026-04', profit: 0.1 * 10 })
+  const early = await accumulateClosure({ month: '2026-01', profit: 2 })
+  getDb()
+    .prepare("UPDATE accumulated_revenue SET streamer = 'Shroud' WHERE month_closure_id = ?")
+    .run(early)
+  assert.equal((await accumulate('fix_fee', fixFee.id)).status, 201)
+
+  const { data } = (await invoiceTotal({ amount: 10.3 })).body
+  assert.equal(data.month, '2026-04')
+  assert.equal(data.streamer, 'Shroud, Tyler')
+  const detail = (await call('GET', `/our-invoices/${data.id}`)).body.data
+  assert.deepEqual(detail.items, [
+    { source: 'month_closure', month: '2026-01', streamer: 'Shroud', amount: 0.2 },
+    { source: 'fix_fee', month: '2026-02', streamer: 'Tyler', amount: 10 },
+    { source: 'month_closure', month: '2026-04', streamer: 'Tyler', amount: 0.1 },
+  ])
+  const cents = detail.items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0)
+  assert.equal(cents, Math.round(detail.amount * 100))
+
+  const single = (await generate('month_closure', closeMonth(newDeal()))).body.data
+  const res = await call('GET', `/our-invoices/${single.id}`)
+  assert.equal('items' in res.body.data, false)
+})
+
+test('rows of another currency or brand stay accumulated', async () => {
+  await accumulateClosure()
+  const dollars = closeMonth(newDeal())
+  getDb().prepare("UPDATE month_closures SET currency = 'USD' WHERE id = ?").run(dollars)
+  assert.equal((await accumulate('month_closure', dollars)).status, 201)
+  const other = createBrand(validateBrand({ ...BRAND, brand: 'Zenith' }).value)
+  await accumulateClosure({ profit: 100 }, newDeal({ brand_id: other.id }))
+
+  const { data } = (await invoiceTotal()).body
+  assert.equal(data.amount, 50)
+  assert.deepEqual(
+    (await accumulated()).map(item => [item.brand_id, item.currency, item.amount]),
+    [[brand.id, 'USD', 50], [other.id, 'EUR', 10]],
+  )
+  assert.equal((await call('GET', `/our-invoices/${data.id}`)).body.data.items.length, 1)
+})
+
+test('a row accumulated after an invoice starts a new total', async () => {
+  await accumulateClosure()
+  const first = (await invoiceTotal()).body.data
+  await accumulateClosure({ profit: 200 })
+  assert.equal((await accumulated())[0].amount, 20)
+  const res = await invoiceTotal({ amount: 20 })
+  assert.equal(res.status, 201, res.body.error)
+  assert.notEqual(res.body.data.id, first.id)
+  for (const id of [first.id, res.body.data.id]) {
+    assert.equal((await call('GET', `/our-invoices/${id}`)).body.data.items.length, 1)
+  }
+})
+
+test('a stale amount, a repeated request and a bad brand or currency are rejected', async () => {
+  await accumulateClosure()
+  for (const amount of [49.99, 500, '50', null, undefined]) {
+    await assertTotalRejected({ amount }, 409, CHANGED)
+  }
+  for (const overrides of [
+    { brand_id: String(brand.id) },
+    { brand_id: 1.5 },
+    { brand_id: undefined },
+    { currency: ['EUR'] },
+    { currency: undefined },
+  ]) {
+    await assertTotalRejected(overrides, 400, 'Choose a brand')
+  }
+  await assertTotalRejected({ brand_id: 999999 }, 404, NOTHING)
+  await assertTotalRejected({ currency: 'USD' }, 404, NOTHING)
+  assert.equal((await invoiceTotal()).status, 201)
+  await assertTotalRejected({}, 404, NOTHING)
+})
+
+test('a total passes the same brand, payment type and Talents checks as a row', async () => {
+  await accumulateClosure()
+  await assertTotalRejected({ payment_type: 'cash' }, 400, 'Choose Crypto or Bank')
+
+  updateBrand(brand.id, validateBrand({ ...BRAND, company_name: '', tax_id: '' }).value)
+  await assertTotalRejected({}, 400, 'Add these to the brand first: Company Name, Tax ID')
+  updateBrand(brand.id, validateBrand(BRAND).value)
+
+  saveBank({ ...TALENTS_BANK, iban: null })
+  await assertTotalRejected({}, 400, 'The Talents payment details are not filled in')
+})
+
+test('an accumulated invoice keeps its values and items when the brand changes', async () => {
+  await accumulateClosure()
+  const { data } = (await invoiceTotal()).body
+  const before = (await call('GET', `/our-invoices/${data.id}`)).body.data
+  updateBrand(
+    brand.id,
+    validateBrand({ ...BRAND, brand: 'Renamed', company_name: 'New Ltd', tax_id: 'NEW1' }).value,
+  )
+  const after = (await call('GET', `/our-invoices/${data.id}`)).body.data
+  assert.deepEqual(after, before)
+  assert.equal(after.brand, 'Acme')
+  assert.equal(after.company_name, BRAND.company_name)
+  assert.equal(after.items.length, 1)
 })

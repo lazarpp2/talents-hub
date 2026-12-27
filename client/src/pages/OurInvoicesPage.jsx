@@ -12,6 +12,7 @@ export default function OurInvoicesPage() {
       <h1 className={styles.title}>Our Invoices</h1>
       <nav className={styles.tabs} aria-label="Our Invoices">
         <NavLink to="/app/our-invoices/revenue" className={tabClass}>Revenue</NavLink>
+        <NavLink to="/app/our-invoices/accumulated" className={tabClass}>Accumulated Revenue</NavLink>
         <SoonTab>Invoices</SoonTab>
       </nav>
       <Outlet />

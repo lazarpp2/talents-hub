@@ -5,13 +5,13 @@ import { useAuth } from '../hooks/useAuth.jsx'
 import { request } from '../lib/api.js'
 import { formatMoney } from '../lib/invoices.js'
 import { paymentMethodSummary } from '../lib/paymentFields.js'
-import { formatMonth } from '../lib/periods.js'
 import PaymentMethodFormDialog from './PaymentMethodFormDialog.jsx'
 import styles from './GenerateInvoiceDialog.module.css'
 
-// Generates Talents' own invoice for one revenue row, billed to the brand. The parent mounts this
-// only while it is open. The amount is the server's, so only the payment method is chosen.
-export default function GenerateOurInvoiceDialog({ item, onClose, onSaved }) {
+// Generates Talents' own invoice, billed to the brand, by posting `body` and the payment method to
+// `path`. The parent mounts this only while it is open. The amount is the server's, so only the
+// payment method is chosen.
+export default function GenerateOurInvoiceDialog({ item, subtitle, type, path, body, onClose, onSaved }) {
   const { user } = useAuth()
   const dialogRef = useRef(null)
   // Talents' methods of both types, complete or not, or null until loaded.
@@ -65,9 +65,9 @@ export default function GenerateOurInvoiceDialog({ item, onClose, onSaved }) {
     setError('')
     setPending(true)
     try {
-      await request('/api/our-invoices', {
+      await request(path, {
         method: 'POST',
-        body: { source: item.source, source_id: item.source_id, payment_type: chosen.type },
+        body: { ...body, payment_type: chosen.type },
       })
       // The invoice exists, so the list behind is out of date even if the dialog was cancelled.
       onSaved()
@@ -162,7 +162,7 @@ export default function GenerateOurInvoiceDialog({ item, onClose, onSaved }) {
         <dl className={styles.summary}>
           <div className={styles.field}>
             <dt className={styles.label}>Type</dt>
-            <dd>{item.source === 'fix_fee' ? 'Fix Fee' : 'Revenue'}</dd>
+            <dd>{type}</dd>
           </div>
           <div className={styles.field}>
             <dt className={styles.label}>Amount</dt>
@@ -191,9 +191,7 @@ export default function GenerateOurInvoiceDialog({ item, onClose, onSaved }) {
         onClose={onClose}
       >
         <h2 id="generate-our-invoice-title" className={styles.title}>Generate Invoice</h2>
-        <p className={styles.subtitle}>
-          {item.streamer} · {item.brand} · {formatMonth(item.month)}
-        </p>
+        <p className={styles.subtitle}>{subtitle}</p>
         {renderContent()}
       </dialog>
       {adding && (

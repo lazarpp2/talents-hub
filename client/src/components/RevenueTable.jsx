@@ -4,7 +4,7 @@ import { formatMoney } from '../lib/invoices.js'
 import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTable.module.css'
 
-export default function RevenueTable({ rows, onGenerate }) {
+export default function RevenueTable({ rows, onGenerate, onAccumulate, accumulating }) {
   function renderAction(row, type) {
     if (row.our_invoice) {
       const { id, number } = row.our_invoice
@@ -23,16 +23,28 @@ export default function RevenueTable({ rows, onGenerate }) {
       )
     }
     return (
-      <button
-        className={styles.button}
-        type="button"
-        onClick={() => onGenerate(row)}
-        disabled={row.amount <= 0}
-        title={row.amount <= 0 ? 'Nothing to invoice' : undefined}
-        aria-label={`Generate invoice for ${row.streamer} and ${row.brand}, ${type}, ${formatMonth(row.month)}`}
-      >
-        Generate Invoice +
-      </button>
+      <div className={styles.actions}>
+        <button
+          className={styles.button}
+          type="button"
+          onClick={() => onAccumulate(row)}
+          disabled={row.amount <= 0 || accumulating}
+          title={row.amount <= 0 ? 'Nothing to accumulate' : undefined}
+          aria-label={`Accumulate ${row.streamer} and ${row.brand}, ${type}, ${formatMonth(row.month)}`}
+        >
+          Accumulate
+        </button>
+        <button
+          className={styles.button}
+          type="button"
+          onClick={() => onGenerate(row)}
+          disabled={row.amount <= 0 || accumulating}
+          title={row.amount <= 0 ? 'Nothing to invoice' : undefined}
+          aria-label={`Generate invoice for ${row.streamer} and ${row.brand}, ${type}, ${formatMonth(row.month)}`}
+        >
+          Generate Invoice +
+        </button>
+      </div>
     )
   }
 

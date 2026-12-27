@@ -13,7 +13,7 @@ function loadInvoice(apiPath, id) {
   return request(`${apiPath}/${id}`)
 }
 
-// The line item's text. The document adds the streamer's name.
+// A line item's text. The document adds the streamer's name.
 function describeAffInvoice(invoice) {
   if (invoice.source === 'fix_fee') return 'Fix Fee'
   if (invoice.source === 'month_closure') return `Services, ${formatMonth(invoice.month)}`
@@ -22,7 +22,8 @@ function describeAffInvoice(invoice) {
 
 function ProformaDocument({ invoice, describe }) {
   const fields = invoice.payment_type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS
-  const item = describe(invoice)
+  // An invoice without items is its own single line.
+  const items = invoice.items ?? [invoice]
   const total = formatMoney(invoice.amount, invoice.currency)
 
   return (
@@ -70,10 +71,13 @@ function ProformaDocument({ invoice, describe }) {
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>{item} — {invoice.streamer}</td>
-            <td>{total}</td>
-          </tr>
+          {items.map((item, index) => (
+            // The list never changes, so the index is a stable key.
+            <tr key={index}>
+              <td>{describe(item)} — {item.streamer}</td>
+              <td>{formatMoney(item.amount, invoice.currency)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
 
