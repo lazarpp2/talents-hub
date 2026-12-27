@@ -1,6 +1,6 @@
 import { getDb } from '../db/database.js'
 import { isAmount } from './deals.service.js'
-import { toCents } from './invoices.service.js'
+import { closureInvoiced, missingBrandFields, toCents } from './invoices.service.js'
 import { getReport } from './reports.service.js'
 
 const NOT_CONNECTED = 'No API connection: this deal has no Base URL or API token.'
@@ -182,18 +182,36 @@ export function listClosures() {
     }))
 
   const for_invoice = getDb()
-    .prepare('SELECT * FROM month_closures ORDER BY id DESC')
+    .prepare(
+      `SELECT month_closures.*, deals.client_id, deals.payment_recipient, deals.payment_method_id,
+              brands.company_name, brands.company_address, brands.tax_id
+       FROM month_closures
+       JOIN deals ON deals.id = month_closures.deal_id
+       JOIN brands ON brands.id = deals.brand_id
+       ORDER BY month_closures.id DESC`,
+    )
     .all()
-    .map(row => ({
-      id: row.id,
-      deal_id: row.deal_id,
-      streamer: row.streamer,
-      brand: row.brand,
-      month: row.month,
-      amount: (toCents(row.profit) + toCents(row.correction)) / 100,
-      currency: row.currency,
-      created_at: row.created_at,
-    }))
+    .map(row => {
+      const cents = toCents(row.profit) + toCents(row.correction)
+      const invoiced = closureInvoiced(row.id)
+      return {
+        id: row.id,
+        deal_id: row.deal_id,
+        client_id: row.client_id,
+        streamer: row.streamer,
+        brand: row.brand,
+        month: row.month,
+        amount: cents / 100,
+        invoiced,
+        balance: (cents - toCents(invoiced)) / 100,
+        currency: row.currency,
+        payment_recipient: row.payment_recipient,
+        payment_method_id: row.payment_method_id,
+        // row.currency is the closure's, which is the one its invoice uses.
+        missing_brand_fields: missingBrandFields(row),
+        created_at: row.created_at,
+      }
+    })
 
   return { months, for_invoice }
 }

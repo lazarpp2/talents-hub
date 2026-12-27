@@ -4,6 +4,7 @@ import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import InvoicesTable from '../components/InvoicesTable.jsx'
 import { request } from '../lib/api.js'
 import { formatMoney } from '../lib/invoices.js'
+import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTabPage.module.css'
 
 export default function InvoicesPage() {
@@ -45,7 +46,8 @@ export default function InvoicesPage() {
     if (invoices.length === 0) {
       return (
         <p className={styles.muted}>
-          No invoices yet. Generate one from <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link>.
+          No invoices yet. Generate one from <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link> or{' '}
+          <Link className={styles.link} to="/app/invoicing/for-invoices">For Invoices</Link>.
         </p>
       )
     }
@@ -74,6 +76,8 @@ export default function InvoicesPage() {
           Delete {deleting.number} for {deleting.streamer}{deleting.brand !== null && ` and ${deleting.brand}`}?{' '}
           {deleting.source === 'fix_fee' &&
             `${formatMoney(deleting.amount, deleting.currency)} goes back to the deal's balance in Fix Fees. `}
+          {deleting.source === 'month_closure' &&
+            `${formatMoney(deleting.amount, deleting.currency)} goes back to the ${formatMonth(deleting.month)} balance in For Invoices. `}
           This cannot be undone.
         </ConfirmDeleteDialog>
       )}

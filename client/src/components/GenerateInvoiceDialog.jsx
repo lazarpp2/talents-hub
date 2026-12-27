@@ -22,13 +22,22 @@ function ignoreRepeatClick(e) {
   if (e.detail > 1) e.preventDefault()
 }
 
-// Generates a proforma invoice for a fix fee in three steps. The parent mounts this only while
-// it is open. fixFee is a row of GET /api/invoices/fix-fees.
-export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCreated }) {
+// Generates a proforma invoice in three steps. The parent mounts this only while it is open.
+// item is the row being invoiced: a fix fee or a closed month. The invoice is posted to path, with
+// the reference fields saying what is invoiced. subtitle is the text under the title.
+export default function GenerateInvoiceDialog({
+  item,
+  path,
+  reference,
+  subtitle,
+  onClose,
+  onSaved,
+  onCreated,
+}) {
   const { user } = useAuth()
   const dialogRef = useRef(null)
   const [step, setStep] = useState(1)
-  const [receiver, setReceiver] = useState(fixFee.payment_recipient ?? '')
+  const [receiver, setReceiver] = useState(item.payment_recipient ?? '')
   // The receiver now, for a save that finishes after it has changed.
   const receiverRef = useRef(receiver)
   // The receiver's methods, or null until loaded. For Talents both types, complete or not.
@@ -60,13 +69,13 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
     setLoadError('')
     request(
       receiver === 'streamer'
-        ? `/api/clients/${fixFee.client_id}/payment-methods`
+        ? `/api/clients/${item.client_id}/payment-methods`
         : '/api/invoices/talents-payment-methods',
     )
       .then(list => {
         if (ignore) return
         setMethods(list)
-        const dealMethod = fixFee.payment_method_id
+        const dealMethod = item.payment_method_id
         if (receiver === 'streamer' && list.some(method => method.id === dealMethod)) {
           setSelected(current => current ?? dealMethod)
         }
@@ -77,7 +86,7 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
     return () => {
       ignore = true
     }
-  }, [step, receiver, attempt, fixFee.client_id, fixFee.payment_method_id])
+  }, [step, receiver, attempt, item.client_id, item.payment_method_id])
 
   function chooseReceiver(value) {
     if (value === receiver) return
@@ -115,16 +124,16 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
       return
     }
     setError('')
-    if (Number(amount) > fixFee.balance) {
+    if (Number(amount) > item.balance) {
       setError('Invoice Amount cannot be more than the available amount')
       return
     }
     setPending(true)
     try {
-      await request('/api/invoices/fix-fees', {
+      await request(path, {
         method: 'POST',
         body: {
-          deal_id: fixFee.deal_id,
+          ...reference,
           receiver,
           payment_method_id: forStreamer ? chosen.id : null,
           payment_type: forStreamer ? null : chosen.type,
@@ -252,7 +261,7 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
           </div>
           <div className={styles.field}>
             <dt className={styles.label}>Available Amount</dt>
-            <dd>{formatMoney(fixFee.balance, fixFee.currency)}</dd>
+            <dd>{formatMoney(item.balance, item.currency)}</dd>
           </div>
         </dl>
         <div className={styles.field}>
@@ -262,7 +271,7 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
             className={styles.input}
             type="number"
             min={0.01}
-            max={fixFee.balance}
+            max={item.balance}
             step={0.01}
             value={amount}
             onChange={e => setAmount(e.target.value)}
@@ -281,11 +290,11 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
   }
 
   function renderContent() {
-    if (fixFee.missing_brand_fields.length > 0) {
+    if (item.missing_brand_fields.length > 0) {
       return (
         <>
           <p className={styles.muted}>
-            Add these to {fixFee.brand} first: {fixFee.missing_brand_fields.join(', ')}.
+            Add these to {item.brand} first: {item.missing_brand_fields.join(', ')}.
           </p>
           <div className={styles.actions}>
             <Link className={styles.link} to="/app/brands">Go to Brands</Link>
@@ -355,12 +364,12 @@ export default function GenerateInvoiceDialog({ fixFee, onClose, onSaved, onCrea
         onClose={onClose}
       >
         <h2 id="generate-invoice-title" className={styles.title}>Generate Invoice</h2>
-        <p className={styles.subtitle}>{fixFee.streamer} · {fixFee.brand}</p>
+        <p className={styles.subtitle}>{subtitle}</p>
         {renderContent()}
       </dialog>
       {adding && (
         <PaymentMethodFormDialog
-          clientId={adding.receiver === 'streamer' ? fixFee.client_id : undefined}
+          clientId={adding.receiver === 'streamer' ? item.client_id : undefined}
           type={adding.type}
           method={adding.method}
           business={adding.receiver === 'talents'}

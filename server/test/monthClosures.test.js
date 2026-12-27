@@ -82,6 +82,7 @@ before(async () => {
 })
 
 beforeEach(() => {
+  getDb().prepare('DELETE FROM invoices').run()
   getDb().prepare('DELETE FROM month_closures').run()
   getDb().prepare('DELETE FROM deals').run()
   accounts = { [TOKEN]: [igsRow('Acme')], [OTHER_TOKEN]: [igsRow('Globex', 100)] }
@@ -584,4 +585,41 @@ test('a deal with a closure cannot be deleted or moved, but can still be edited'
   const edited = await call('PUT', `/api/deals/${id}`, dealBody({ cpa: 50 }))
   assert.equal(edited.status, 200, edited.text)
   assert.equal(edited.body.data.cpa, 50)
+})
+
+test('for_invoice rows carry the deal data and the balance left to invoice', async () => {
+  const acme = addDeal()
+  const globex = addGlobexDeal()
+  await assertClosed([
+    { deal_id: acme, profit: 250, correction: 0.3 },
+    { deal_id: globex, profit: 100, correction: -150 },
+  ])
+  const [negative, positive] = (await getClosures()).for_invoice
+  const { id, created_at, ...fields } = positive
+  assert.ok(created_at)
+  assert.deepEqual(fields, {
+    deal_id: acme,
+    client_id: client.id,
+    streamer: CLIENT.streamer,
+    brand: 'Acme',
+    month: MONTH,
+    amount: 250.3,
+    invoiced: 0,
+    balance: 250.3,
+    currency: 'USD',
+    payment_recipient: 'talents',
+    payment_method_id: null,
+    missing_brand_fields: ['Company Name', 'Company Address', 'Tax ID'],
+  })
+  assert.deepEqual([negative.amount, negative.invoiced, negative.balance], [-50, 0, -50])
+
+  getDb()
+    .prepare(
+      `INSERT INTO invoices (source, deal_id, month_closure_id, month, streamer, receiver,
+         payment_type, payment_details, amount, currency)
+       VALUES ('month_closure', ?, ?, ?, 'Tyler', 'talents', 'bank', '{}', 0.1, 'USD')`,
+    )
+    .run(acme, id, MONTH)
+  const row = (await getClosures()).for_invoice[1]
+  assert.deepEqual([row.amount, row.invoiced, row.balance], [250.3, 0.1, 250.2])
 })

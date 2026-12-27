@@ -33,7 +33,7 @@ const SELECT_DEALS = `
   JOIN brands ON brands.id = deals.brand_id
 `
 
-const missingBrandFields = deal =>
+export const missingBrandFields = deal =>
   BRAND_FIELDS.filter(([field]) => !deal[field]).map(([, label]) => label)
 
 export function fixFeeInvoiced(dealId) {
@@ -43,6 +43,16 @@ export function fixFeeInvoiced(dealId) {
        FROM invoices WHERE deal_id = ? AND source = 'fix_fee'`,
     )
     .get(dealId)
+  return cents / 100
+}
+
+export function closureInvoiced(closureId) {
+  const { cents } = getDb()
+    .prepare(
+      `SELECT COALESCE(SUM(CAST(ROUND(amount * 100) AS INTEGER)), 0) AS cents
+       FROM invoices WHERE month_closure_id = ?`,
+    )
+    .get(closureId)
   return cents / 100
 }
 
@@ -95,6 +105,8 @@ export function toPublicInvoice(row) {
     number: `PF-${String(row.id).padStart(5, '0')}`,
     source: row.source,
     deal_id: row.deal_id,
+    month_closure_id: row.month_closure_id,
+    month: row.month,
     streamer: row.streamer,
     brand: row.brand,
     receiver: row.receiver,
@@ -123,16 +135,9 @@ export function getInvoice(id) {
   }
 }
 
-// Stops at the first problem. The streamer, brand, currency and payment details are read from the
-// database, never from the body.
-export function validateFixFeeInvoice(body) {
-  const input = body ?? {}
-
-  const dealId = input.deal_id
-  if (!Number.isSafeInteger(dealId)) return { error: 'Choose a deal' }
-  const deal = getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(dealId)
-  if (!deal) return { error: 'Deal not found' }
-  if (!deal.fix_fee) return { error: 'This deal has no Fix Fee' }
+// The checks every source shares, stopping at the first problem. The payment details are read from
+// the database, never from the input.
+function buildInvoice(input, deal, { source, balance, month_closure_id, month }) {
   const missing = missingBrandFields(deal)
   if (missing.length) return { error: `Add these to the brand first: ${missing.join(', ')}` }
 
@@ -164,14 +169,16 @@ export function validateFixFeeInvoice(body) {
   if (!isAmount(amount) || amount === 0) {
     return { error: 'Invoice Amount must be more than 0, with up to 2 decimals' }
   }
-  if (toCents(amount) > toCents(fixFeeBalance(deal, fixFeeInvoiced(dealId)))) {
+  if (toCents(amount) > toCents(balance)) {
     return { error: 'Invoice Amount cannot be more than the available amount' }
   }
 
   return {
     value: {
-      source: 'fix_fee',
-      deal_id: dealId,
+      source,
+      deal_id: deal.id,
+      month_closure_id,
+      month,
       streamer: deal.streamer,
       brand: deal.brand,
       company_name: deal.company_name,
@@ -186,17 +193,61 @@ export function validateFixFeeInvoice(body) {
   }
 }
 
-// Takes the value validateFixFeeInvoice returned, never a raw request body. Validation and insert
+// Stops at the first problem. The streamer, brand, currency and payment details are read from the
+// database, never from the body.
+export function validateFixFeeInvoice(body) {
+  const input = body ?? {}
+
+  const dealId = input.deal_id
+  if (!Number.isSafeInteger(dealId)) return { error: 'Choose a deal' }
+  const deal = getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(dealId)
+  if (!deal) return { error: 'Deal not found' }
+  if (!deal.fix_fee) return { error: 'This deal has no Fix Fee' }
+
+  return buildInvoice(input, deal, {
+    source: 'fix_fee',
+    month_closure_id: null,
+    month: null,
+    balance: fixFeeBalance(deal, fixFeeInvoiced(dealId)),
+  })
+}
+
+// The streamer, brand and currency are the closed month's own; the company fields are the brand's
+// current ones.
+export function validateClosureInvoice(body) {
+  const input = body ?? {}
+
+  const closureId = input.month_closure_id
+  if (!Number.isSafeInteger(closureId)) return { error: 'Choose a closed month' }
+  const closure = getDb().prepare('SELECT * FROM month_closures WHERE id = ?').get(closureId)
+  if (!closure) return { error: 'Closed month not found' }
+  const cents = toCents(closure.profit) + toCents(closure.correction)
+  if (cents <= 0) return { error: 'This closed month has no amount to invoice' }
+  const deal = getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(closure.deal_id)
+
+  return buildInvoice(
+    input,
+    { ...deal, streamer: closure.streamer, brand: closure.brand, currency: closure.currency },
+    {
+      source: 'month_closure',
+      month_closure_id: closure.id,
+      month: closure.month,
+      balance: (cents - toCents(closureInvoiced(closure.id))) / 100,
+    },
+  )
+}
+
+// Takes the value validateFixFeeInvoice or validateClosureInvoice returned, never a raw request body. Validation and insert
 // run synchronously in one request on one process, so two requests cannot both spend the same
 // balance: put no await between them.
 export function createInvoice(value) {
   const info = getDb()
     .prepare(
       `INSERT INTO invoices (
-         source, deal_id, streamer, brand, company_name, company_address, tax_id, receiver,
+         source, deal_id, month_closure_id, month, streamer, brand, company_name, company_address, tax_id, receiver,
          payment_type, payment_details, amount, currency
        ) VALUES (
-         @source, @deal_id, @streamer, @brand, @company_name, @company_address, @tax_id, @receiver,
+         @source, @deal_id, @month_closure_id, @month, @streamer, @brand, @company_name, @company_address, @tax_id, @receiver,
          @payment_type, @payment_details, @amount, @currency
        )`,
     )
@@ -204,7 +255,8 @@ export function createInvoice(value) {
   return toPublicInvoice(getRow(info.lastInsertRowid))
 }
 
-// A fix fee balance is worked out from the rows, so deleting one returns its amount to the deal.
+// Fix fee and closed month balances are worked out from the rows, so deleting an invoice returns its
+// amount to the deal's fix fee balance or to the closed month's balance.
 export function deleteInvoice(id) {
   return getDb().prepare('DELETE FROM invoices WHERE id = ?').run(id).changes > 0
 }

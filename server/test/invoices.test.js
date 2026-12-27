@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import jwt from 'jsonwebtoken'
 
 // Set before the app is imported, so nothing reads the real database or secrets.
@@ -12,6 +13,38 @@ Object.assign(process.env, {
   DB_PATH: path.join(tmpDir, 'test.db'),
   JWT_SECRET: 'test-secret',
 })
+
+// The invoices table as it was before month_closure_id and month, with one invoice. It has to exist
+// before the first getDb() call, so that call runs the migration on it. Foreign keys are off because
+// deals do not exist yet.
+const oldDb = new Database(process.env.DB_PATH)
+oldDb.pragma('foreign_keys = OFF')
+oldDb.exec(`
+  CREATE TABLE invoices (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source          TEXT NOT NULL,
+    deal_id         INTEGER REFERENCES deals(id),
+    streamer        TEXT NOT NULL,
+    brand           TEXT,
+    company_name    TEXT,
+    company_address TEXT,
+    tax_id          TEXT,
+    receiver        TEXT NOT NULL,
+    payment_type    TEXT NOT NULL,
+    payment_details TEXT NOT NULL,
+    amount          REAL NOT NULL,
+    currency        TEXT NOT NULL,
+    created_at      TEXT DEFAULT (datetime('now'))
+  )
+`)
+oldDb
+  .prepare(
+    `INSERT INTO invoices (source, streamer, receiver, payment_type, payment_details, amount, currency)
+     VALUES ('fix_fee', 'Old', 'talents', 'bank', '{}', 12.5, 'EUR')`,
+  )
+  .run()
+const oldRow = oldDb.prepare('SELECT * FROM invoices').get()
+oldDb.close()
 
 const { app } = await import('../app.js')
 const { getDb } = await import('../db/database.js')
@@ -69,6 +102,8 @@ let client
 let brand
 let cryptoMethod
 let bankMethod
+// Read before beforeEach empties the table.
+let migratedRows
 
 const sessionFor = (email, role) => {
   const { lastInsertRowid } = getDb()
@@ -81,6 +116,7 @@ const sessionFor = (email, role) => {
 }
 
 before(async () => {
+  migratedRows = getDb().prepare('SELECT * FROM invoices').all()
   adminCookie = sessionFor('admin@example.com', 'admin')
   managerCookie = sessionFor('manager@example.com', 'manager')
   client = createClient(validateClient(CLIENT).value)
@@ -95,6 +131,7 @@ before(async () => {
 
 beforeEach(() => {
   getDb().prepare('DELETE FROM invoices').run()
+  getDb().prepare('DELETE FROM month_closures').run()
   getDb().prepare('DELETE FROM deals').run()
   saveCrypto(TALENTS_CRYPTO)
   saveBank(TALENTS_BANK)
@@ -320,6 +357,8 @@ test('each receiver and payment type stores its own fields', async () => {
       number: `PF-${String(id).padStart(5, '0')}`,
       source: 'fix_fee',
       deal_id: deal.id,
+      month_closure_id: null,
+      month: null,
       streamer: CLIENT.streamer,
       brand: BRAND.brand,
       receiver,
@@ -428,4 +467,146 @@ test('DELETE on an unknown, non-numeric or already deleted id returns 404', asyn
     assert.equal(res.status, 404)
     assert.deepEqual(res.body, { data: null, error: 'Invoice not found' })
   }
+})
+
+
+const addClosure = (deal, overrides = {}) =>
+  getDb()
+    .prepare(
+      `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
+       VALUES (@deal_id, @month, @streamer, @brand, @currency, @profit, @correction)`,
+    )
+    .run({
+      deal_id: deal.id,
+      month: '2026-11',
+      streamer: 'Closed Streamer',
+      brand: 'Closed Brand',
+      currency: 'EUR',
+      profit: 100,
+      correction: 0,
+      ...overrides,
+    }).lastInsertRowid
+
+const closureBody = (month_closure_id, overrides) => ({
+  month_closure_id,
+  receiver: 'talents',
+  payment_type: 'bank',
+  amount: 10,
+  ...overrides,
+})
+
+const postClosure = (body, options) => call('POST', '/month-closures', { body, ...options })
+
+async function assertClosureRejected(body, error) {
+  const before = allRows()
+  const res = await postClosure(body)
+  assert.equal(res.status, 400, JSON.stringify(body))
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(allRows(), before)
+}
+
+const closureRow = async id => {
+  const res = await fetch(`${origin}/api/month-closures`, { headers: { cookie: adminCookie } })
+  return (await res.json()).data.for_invoice.find(row => row.id === id)
+}
+
+test('the migration keeps the existing invoice and adds the closure columns', () => {
+  assert.deepEqual(migratedRows, [{ ...oldRow, month_closure_id: null, month: null }])
+  const indexes = getDb().pragma('index_list(invoices)').map(index => index.name)
+  assert.ok(indexes.includes('idx_invoices_month_closure'))
+})
+
+test('a closure invoice needs a session, and a manager can generate one', async () => {
+  const id = addClosure(newDeal())
+  const anonymous = await postClosure(closureBody(id), { cookie: null })
+  assert.equal(anonymous.status, 401)
+  assert.equal(anonymous.body.data, null)
+  assert.deepEqual(allRows(), [])
+  assert.equal((await postClosure(closureBody(id), { cookie: managerCookie })).status, 201)
+})
+
+test("a closure invoice stores the closed month's data for both receivers", async () => {
+  const own = createBrand(validateBrand(BRAND).value)
+  const deal = newDeal({ brand_id: own.id, fix_fee: null })
+  const id = addClosure(deal)
+  // A later change to, or loss of, the brand's currency does not matter.
+  for (const currency of ['USD', null]) {
+    getDb().prepare('UPDATE brands SET currency = ? WHERE id = ?').run(currency, own.id)
+    for (const [body, receiver, payment_type, details] of [
+      [{ receiver: 'streamer', payment_method_id: cryptoMethod.id }, 'streamer', 'crypto', CRYPTO],
+      [{ receiver: 'talents', payment_type: 'bank' }, 'talents', 'bank', TALENTS_BANK],
+    ]) {
+      const res = await postClosure({ month_closure_id: id, amount: 10, ...body })
+      assert.equal(res.status, 201, JSON.stringify(res.body))
+      const { id: invoiceId, number, created_at, ...fields } = res.body.data
+      assert.deepEqual(fields, {
+        source: 'month_closure',
+        deal_id: deal.id,
+        month_closure_id: id,
+        month: '2026-11',
+        streamer: 'Closed Streamer',
+        brand: 'Closed Brand',
+        receiver,
+        payment_type,
+        amount: 10,
+        currency: 'EUR',
+      })
+      const { data } = (await call('GET', `/${invoiceId}`)).body
+      assert.equal(data.company_name, BRAND.company_name)
+      assert.equal(data.company_address, BRAND.company_address)
+      assert.equal(data.tax_id, BRAND.tax_id)
+      assert.deepEqual(data.payment_details, details)
+    }
+  }
+})
+
+test("partial closure invoices reach exactly 0, and deleting one returns its amount", async () => {
+  const error = 'Invoice Amount cannot be more than the available amount'
+  const id = addClosure(newDeal(), { profit: 0.4, correction: -0.1 })
+  await assertClosureRejected(closureBody(id, { amount: 0.31 }), error)
+  assert.equal((await postClosure(closureBody(id, { amount: 0.1 }))).status, 201)
+  const second = (await postClosure(closureBody(id, { amount: 0.2 }))).body.data
+  let row = await closureRow(id)
+  assert.deepEqual([row.invoiced, row.balance], [0.3, 0])
+  await assertClosureRejected(closureBody(id, { amount: 0.01 }), error)
+
+  assert.equal((await call('DELETE', `/${second.id}`)).status, 200)
+  row = await closureRow(id)
+  assert.deepEqual([row.invoiced, row.balance], [0.1, 0.2])
+})
+
+test('each closure error is reported', async () => {
+  const deal = newDeal()
+  const id = Number(addClosure(deal))
+  for (const month_closure_id of [undefined, null, 1.5, String(id)]) {
+    await assertClosureRejected(closureBody(month_closure_id), 'Choose a closed month')
+  }
+  await assertClosureRejected(closureBody(999999), 'Closed month not found')
+  for (const [month, correction] of [['2026-10', -100], ['2026-09', -100.01]]) {
+    await assertClosureRejected(
+      closureBody(addClosure(deal, { month, correction })),
+      'This closed month has no amount to invoice',
+    )
+  }
+
+  const incomplete = createBrand(validateBrand(BRAND).value)
+  getDb()
+    .prepare('UPDATE brands SET company_name = NULL, tax_id = NULL WHERE id = ?')
+    .run(incomplete.id)
+  await assertClosureRejected(
+    closureBody(addClosure(newDeal({ brand_id: incomplete.id }))),
+    'Add these to the brand first: Company Name, Tax ID',
+  )
+})
+
+test('closure and fix fee balances are independent', async () => {
+  const deal = newDeal()
+  const id = addClosure(deal)
+  assert.equal((await postClosure(closureBody(id))).status, 201)
+  assert.equal((await listedDeal(deal)).balance, 1000)
+  assert.equal((await closureRow(id)).balance, 90)
+
+  assert.equal((await post(talentsBody(deal))).status, 201)
+  assert.equal((await listedDeal(deal)).balance, 900)
+  assert.equal((await closureRow(id)).balance, 90)
 })

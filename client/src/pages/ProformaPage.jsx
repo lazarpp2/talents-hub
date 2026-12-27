@@ -4,6 +4,7 @@ import { PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { formatDate, formatMoney } from '../lib/invoices.js'
 import { BANK_FIELDS, CRYPTO_FIELDS } from '../lib/paymentFields.js'
+import { formatMonth } from '../lib/periods.js'
 import styles from './ProformaPage.module.css'
 
 // Only a number is sent: other words under /api/invoices are different endpoints.
@@ -14,7 +15,9 @@ function loadInvoice(id) {
 
 function ProformaDocument({ invoice }) {
   const fields = invoice.payment_type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS
-  const item = invoice.source === 'fix_fee' ? 'Fix Fee' : 'Services'
+  let item = 'Services'
+  if (invoice.source === 'fix_fee') item = 'Fix Fee'
+  else if (invoice.source === 'month_closure') item = `Services, ${formatMonth(invoice.month)}`
   const total = formatMoney(invoice.amount, invoice.currency)
 
   return (

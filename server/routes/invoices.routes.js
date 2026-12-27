@@ -6,6 +6,7 @@ import {
   listInvoices,
   getInvoice,
   validateFixFeeInvoice,
+  validateClosureInvoice,
   createInvoice,
   deleteInvoice,
 } from '../services/invoices.service.js'
@@ -31,6 +32,13 @@ router.get('/talents-payment-methods', (_req, res) => {
 // No await here: see createInvoice.
 router.post('/fix-fees', (req, res) => {
   const { value, error } = validateFixFeeInvoice(req.body)
+  if (error) return res.status(400).json({ data: null, error })
+  return res.status(201).json({ data: createInvoice(value), error: null })
+})
+
+// No await here: see createInvoice.
+router.post('/month-closures', (req, res) => {
+  const { value, error } = validateClosureInvoice(req.body)
   if (error) return res.status(400).json({ data: null, error })
   return res.status(201).json({ data: createInvoice(value), error: null })
 })

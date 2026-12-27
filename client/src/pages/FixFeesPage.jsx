@@ -56,7 +56,10 @@ export default function FixFeesPage() {
       {generating && (
         <GenerateInvoiceDialog
           key={generating.deal_id}
-          fixFee={generating}
+          item={generating}
+          path="/api/invoices/fix-fees"
+          reference={{ deal_id: generating.deal_id }}
+          subtitle={`${generating.streamer} · ${generating.brand}`}
           onClose={() => setGenerating(null)}
           onSaved={load}
           onCreated={() => navigate('/app/invoicing/invoices')}

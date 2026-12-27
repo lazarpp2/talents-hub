@@ -21,7 +21,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/invoicing` | `InvoicingPage.jsx` | AFF Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
 | `/app/invoicing/fix-fees` | `FixFeesPage.jsx` | Deals with a fix fee and the balance not yet invoiced |
 | `/app/invoicing/month-closure` | `MonthClosurePage.jsx` | Closed months and the "Month Closure" pop-up |
-| `/app/invoicing/for-invoices` | `ForInvoicesPage.jsx` | Closed deal months waiting to be invoiced |
+| `/app/invoicing/for-invoices` | `ForInvoicesPage.jsx` | Closed deal months and the balance of each not yet invoiced |
 | `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
@@ -193,21 +193,29 @@ mount, with a count and "Try again". The lists are shown newest first, as the se
 They share `InvoicingTabPage.module.css`; their tables share `InvoicingTable.module.css`.
 
 `InvoicesPage` owns `deleting`, confirms with `ConfirmDeleteDialog` (`DELETE /api/invoices/:id`,
-keyed by invoice id) and removes the row. The Fix Fees balance comes back from the server the next
-time that tab is opened.
+keyed by invoice id) and removes the row. The confirmation says which balance the amount goes back
+to: the deal's in Fix Fees, or the month's in For Invoices. That balance comes back from the server
+the next time the tab is opened. When there are no invoices, the page links to Fix Fees and For
+Invoices.
 
 | File | What it does |
 |---|---|
 | `components/FixFeesTable.jsx` | `{ rows, onGenerate }`: streamer, creation date, brand, fix fee, balance and "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Fully invoiced") when the balance is 0 |
-| `components/GenerateInvoiceDialog.jsx` | `{ fixFee, onClose, onSaved, onCreated }`: see below. Mounted only while open, keyed by `deal_id` |
+| `components/GenerateInvoiceDialog.jsx` | `{ item, path, reference, subtitle, onClose, onSaved, onCreated }`: see below. Mounted only while open, keyed by `deal_id` on Fix Fees and by the row's `id` on For Invoices |
 | `components/ClosedMonthsTable.jsx` | `{ months }`: month, total profit, corrections and remaining profit, one row per month and currency, negatives in red |
-| `components/ForInvoiceTable.jsx` | `{ rows }`: streamer, brand, closed month and amount, negatives in red |
+| `components/ForInvoiceTable.jsx` | `{ rows, onGenerate }`: streamer, brand, closed month, amount and balance (negatives in red) and "Generate Invoice +", which calls `onGenerate(row)` and is disabled when the balance is 0 or less ("Nothing to invoice" when the amount is 0 or less, otherwise "Fully invoiced"). Fully invoiced rows stay listed |
 | `components/MonthClosureDialog.jsx` | `{ onClose, onSaved }`: see below. Mounted only while open |
 | `components/InvoicesTable.jsx` | `{ invoices, onDelete }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab) and a "Sent" button, disabled for now ("Coming soon"), and a "Delete" button that calls `onDelete(invoice)` |
 | `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026` |
 | `lib/periods.js` | `formatMonth(month)`: `2026-11` as `November 2026` |
 
-`GenerateInvoiceDialog` generates a proforma invoice for one fix fee row. If the row's
+`GenerateInvoiceDialog` generates a proforma invoice for one fix fee row or one closed month row.
+`item` is the row, of which it reads only `client_id`, `brand`, `currency`, `balance`,
+`payment_recipient`, `payment_method_id` and `missing_brand_fields`; `path` is the URL it posts to,
+`reference` the body fields saying what is invoiced, and `subtitle` the text under the title.
+`FixFeesPage` passes `POST /api/invoices/fix-fees`, `{ deal_id }` and "streamer · brand";
+`ForInvoicesPage` passes `POST /api/invoices/month-closures`, `{ month_closure_id }` and
+"streamer · brand · month". If the row's
 `missing_brand_fields` is not empty it only says what to add to the brand, with a link to Brands.
 Otherwise it has three steps in one form:
 
@@ -218,11 +226,12 @@ Otherwise it has three steps in one form:
    add a type that is not complete (`PaymentMethodFormDialog` with `business`). An added method is
    selected. Changing the receiver clears the selection.
 3. "Generate Invoice": the receiver, method, available amount and "Invoice Amount" (at most the
-   balance), then `POST /api/invoices/fix-fees`.
+   balance), then `POST` to `path` with `{ ...reference, receiver, payment_method_id, payment_type,
+   amount }`.
 
 `onSaved()` is called after every successful `POST`, even if the dialog was cancelled meanwhile;
-`onCreated()` only while it is still open. `FixFeesPage` reloads on the first and goes to
-`/app/invoicing/invoices` on the second.
+`onCreated()` only while it is still open. `FixFeesPage` and `ForInvoicesPage` reload on the first and
+go to `/app/invoicing/invoices` on the second.
 
 ### Month Closure
 
@@ -231,7 +240,8 @@ Otherwise it has three steps in one form:
 yet; the dialog's `onSaved` is the page's load.
 
 `ForInvoicesPage` loads the same endpoint on mount and shows `for_invoice`, with a count and "Try
-again", using `InvoicingTabPage.module.css`.
+again", using `InvoicingTabPage.module.css`. It owns `generating`, the row `GenerateInvoiceDialog` is
+open for.
 
 `MonthClosureDialog` has two steps:
 
@@ -261,7 +271,8 @@ library.
 
 The document shows the number and date of issue, "Bill to" (the brand's company), "Pay to" (the
 streamer or "Talents", with the non-null payment fields in full), one line item ("Fix Fee — …" for
-`fix_fee`, otherwise "Services — …") and "Total due". These values are never logged, stored or put in
+`fix_fee`, "Services, November 2026 — …" with the closed month for `month_closure`, otherwise
+"Services — …") and "Total due". These values are never logged, stored or put in
 the URL.
 
 Its colors are fixed light values in `ProformaPage.module.css`, not the dark tokens. The print rules

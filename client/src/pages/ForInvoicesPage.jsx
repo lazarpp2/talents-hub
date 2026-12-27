@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import ForInvoiceTable from '../components/ForInvoiceTable.jsx'
+import GenerateInvoiceDialog from '../components/GenerateInvoiceDialog.jsx'
 import { request } from '../lib/api.js'
+import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTabPage.module.css'
 
 export default function ForInvoicesPage() {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
+  // The row an invoice is being generated for, or null.
+  const [generating, setGenerating] = useState(null)
+  const navigate = useNavigate()
 
   const load = useCallback(async () => {
     setError('')
@@ -40,7 +45,7 @@ export default function ForInvoicesPage() {
         </p>
       )
     }
-    return <ForInvoiceTable rows={rows} />
+    return <ForInvoiceTable rows={rows} onGenerate={setGenerating} />
   }
 
   return (
@@ -54,6 +59,18 @@ export default function ForInvoicesPage() {
         </div>
       </div>
       {renderContent()}
+      {generating && (
+        <GenerateInvoiceDialog
+          key={generating.id}
+          item={generating}
+          path="/api/invoices/month-closures"
+          reference={{ month_closure_id: generating.id }}
+          subtitle={`${generating.streamer} · ${generating.brand} · ${formatMonth(generating.month)}`}
+          onClose={() => setGenerating(null)}
+          onSaved={load}
+          onCreated={() => navigate('/app/invoicing/invoices')}
+        />
+      )}
     </div>
   )
 }

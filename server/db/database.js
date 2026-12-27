@@ -35,6 +35,19 @@ function addBrandColumns(database) {
   }
 }
 
+function addInvoiceColumns(database) {
+  const existing = new Set(database.pragma('table_info(invoices)').map(column => column.name))
+  if (!existing.has('month_closure_id')) {
+    database.exec(
+      'ALTER TABLE invoices ADD COLUMN month_closure_id INTEGER REFERENCES month_closures(id)',
+    )
+  }
+  if (!existing.has('month')) database.exec('ALTER TABLE invoices ADD COLUMN month TEXT')
+  database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_invoices_month_closure ON invoices(month_closure_id)',
+  )
+}
+
 export function getDb() {
   if (!db) {
     // Read here, not at module load, so tests can set DB_PATH first.
@@ -192,6 +205,7 @@ export function getDb() {
     addUserColumns(db)
     addDealColumns(db)
     addBrandColumns(db)
+    addInvoiceColumns(db)
   }
   return db
 }

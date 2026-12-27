@@ -4,7 +4,7 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `deals` and `brands` columns.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `deals`, `brands` and `invoices` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
@@ -20,7 +20,7 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
-- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `createInvoice` and `deleteInvoice`.
+- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
 - `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
@@ -38,7 +38,7 @@
 - `server/test/brands.test.js`: the brands routes, their validation and the `brands` column migration.
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
-- `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee balance and the snapshot.
+- `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee and closed month balances, the snapshot and the `invoices` column migration.
 - `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
@@ -269,12 +269,12 @@ deleted.
 
 ## Schema: `invoices`
 
-A generated proforma. Month Closure and Streamer Fees invoices are to use the same table.
+A generated proforma, for a fix fee or a closed month. Streamer Fees invoices are to use the same table.
 
 | Column | Definition | Notes |
 |---|---|---|
 | `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
-| `source` | `TEXT NOT NULL` | `fix_fee` for now |
+| `source` | `TEXT NOT NULL` | `fix_fee` or `month_closure` |
 | `deal_id` | `INTEGER REFERENCES deals(id)` | Indexed. Nullable for later sources |
 | `streamer` | `TEXT NOT NULL` | Copied |
 | `brand` | `TEXT` | Copied, the brand's name |
@@ -285,25 +285,38 @@ A generated proforma. Month Closure and Streamer Fees invoices are to use the sa
 | `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value |
 | `payment_details` | `TEXT NOT NULL` | Copied. JSON with the fields of that type only: `{ currency, wallet, network }` or `{ company, iban, address, tax_id }` |
 | `amount` | `REAL NOT NULL` | More than 0, at most 2 decimals |
-| `currency` | `TEXT NOT NULL` | Copied from the brand |
+| `currency` | `TEXT NOT NULL` | Copied from the brand, or from the closed month |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
+| `month_closure_id` | `INTEGER REFERENCES month_closures(id)` | Indexed. Set for `month_closure`, else `NULL` |
+| `month` | `TEXT` | `YYYY-MM`, copied from the closed month. `NULL` for `fix_fee` |
+
+`getDb()` adds `month_closure_id` and `month` with `ALTER TABLE`; they are not in the
+`CREATE TABLE` statement.
+
+A `month_closure` invoice copies `streamer`, `brand` and `currency` from the closed month, and the
+company fields from the brand as they are now. A brand that has since lost its currency does not block
+it.
 
 **Snapshot rule:** everything an invoice shows is copied onto its row, so later edits to the brand,
 the streamer or the payment details never change an issued document. Never read them live.
 
 There is no `ON DELETE` clause on `deal_id`: the database refuses to delete a deal that has invoices.
 
-`toPublicInvoice(row)` gives `{ id, number, source, deal_id, streamer, brand, receiver, payment_type,
+`toPublicInvoice(row)` gives `{ id, number, source, deal_id, month_closure_id, month, streamer, brand, receiver, payment_type,
 amount, currency, created_at }`, never the payment details, and `null` for no row. `number` is `PF-`
 and the id padded to 5 digits (`PF-00001`); it is not stored. Only `getInvoice(id)` adds
 `company_name`, `company_address`, `tax_id` and `payment_details`. Never log the payment details or
 put them in an error.
 
 A deal's fix fee balance is `fix_fee` minus its `fix_fee` invoices, worked out in whole cents.
-`validateFixFeeInvoice` and `createInvoice` run synchronously in one request on one process, so two
+A closed month's balance is its amount (`profit` plus `correction`) minus the invoices with its
+`month_closure_id`, in whole cents. It is separate from the deal's fix fee balance.
+
+`validateFixFeeInvoice` or `validateClosureInvoice` and `createInvoice` run synchronously in one request on one process, so two
 requests cannot both spend the same balance: put no `await` between them.
 
-The balance is never stored, so deleting an invoice returns its amount to the deal. A deleted
+The balance is never stored, so deleting an invoice returns its amount to the deal's fix
+fee balance or to the closed month's balance. A deleted
 invoice's number is not reused (`id` is `AUTOINCREMENT`).
 
 ## Schema: `month_closures`
@@ -326,7 +339,8 @@ One deal's closed month: its iGsuite profit and a manual correction.
 changes in iGsuite never change a closed month. Never read them live.
 
 A unique index on `(deal_id, month)` makes closing a deal twice impossible. The amount to invoice is
-`profit` plus `correction`, worked out in whole cents and not stored; it can be negative. Totals are
+`profit` plus `correction`, worked out in whole cents and not stored; it can be negative. A closure
+with a positive amount can be invoiced, in parts, up to that amount (see `invoices`). Totals are
 per month and currency, because currencies cannot be added together. There is no route that edits or
 deletes a closure, and no `ON DELETE` clause: the database refuses to delete a deal that has closures.
 
@@ -454,10 +468,11 @@ Every API response is `{ data, error }`.
 | `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
 | `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
 | `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |
+| `POST /api/invoices/month-closures` `{ month_closure_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, as for `fix-fees` | 401; 400 `Choose a closed month`, `Closed month not found`, `This closed month has no amount to invoice`, or the message for the first problem as for `fix-fees` |
 | `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
 | `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
-| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. A fix fee invoice's amount returns to the deal's balance | 401; 404 `Invoice not found` |
-| `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, streamer, brand, month, amount, currency, created_at }` | 401 |
+| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found` |
+| `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, client_id, streamer, brand, month, amount, invoiced, balance, currency, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `balance` is negative for a negative amount. `streamer`, `brand` and `currency` are the closure's; `client_id` and the payment fields are the deal's | 401 |
 | `GET /api/month-closures/months` | 200 `data:` the closable months (`YYYY-MM`), newest first | 401 |
 | `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, ignored, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |
 | `POST /api/month-closures` `{ month, rows: [{ deal_id, profit, correction }] }` (`correction` optional) | 201 `data: { month, closed }`, with `closed` the number of deals. All or nothing | 401; 400 `Choose a month`, `Choose at least one streamer`, `Choose valid deals` or `Correction must be a number with up to 2 decimals`; 409 `<streamer> · <brand> is already closed for this month.`, `<streamer> · <brand>: <reason>` (unavailable), `The profit of <streamer> · <brand> is under 10, so it cannot be closed.`, `Deal not found`, `Add a currency to <brand> first.` or `The profit of <streamer> · <brand> has changed. Check the months again.` |
