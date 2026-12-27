@@ -221,6 +221,7 @@ test('an ok row has every field and metric, and the dates are passed on', async 
           status: 'ok',
           error: null,
           metrics: METRICS,
+          casinos: [{ name: 'Acme', metrics: METRICS }],
         },
       ],
     },
@@ -315,6 +316,79 @@ test('rule 4: one unmatched row on an account shared by two deals is an error', 
   const byId = await rows()
   assertOk(byId.get(matched), METRICS)
   assertFailed(byId.get(unmatched), 'No iGsuite brand is called "Acme". This account has: Globex.')
+})
+
+const GLOBEX = { ...METRICS, clicks: 9 }
+const INITECH = { ...METRICS, clicks: 7 }
+
+test('casinos: a deal alone on its account lists every brand, and metrics stay its own', async () => {
+  accounts[TOKEN] = [igsRow('Acme'), igsRow('Globex', { clicks: 9 })]
+  const id = addDeal()
+  const row = (await rows()).get(id)
+  assertOk(row, METRICS)
+  assert.deepEqual(row.casinos, [
+    { name: 'Acme', metrics: METRICS },
+    { name: 'Globex', metrics: GLOBEX },
+  ])
+})
+
+test('casinos: a row whose brand matches none of several is an error and still lists them', async () => {
+  accounts[TOKEN] = [igsRow('Globex', { clicks: 9 }), igsRow('Initech', { clicks: 7 })]
+  const id = addDeal()
+  const row = (await rows()).get(id)
+  assertFailed(row, 'No iGsuite brand is called "Acme". This account has: Globex, Initech.')
+  assert.deepEqual(row.casinos, [
+    { name: 'Globex', metrics: GLOBEX },
+    { name: 'Initech', metrics: INITECH },
+  ])
+})
+
+test('casinos: each deal on a shared account lists only its own brand', async () => {
+  accounts[TOKEN] = [igsRow('Acme'), igsRow('Globex', { clicks: 9 }), igsRow('Initech')]
+  const acme = addDeal()
+  const globex = addDeal({ brand: 'Globex' })
+  const byId = await rows()
+  assert.deepEqual(byId.get(acme).casinos, [{ name: 'Acme', metrics: METRICS }])
+  assert.deepEqual(byId.get(globex).casinos, [{ name: 'Globex', metrics: GLOBEX }])
+})
+
+test('casinos: null for a deal with no brand of its own on a shared account', async () => {
+  accounts[TOKEN] = [igsRow('Globex')]
+  addDeal({ brand: 'Globex' })
+  const unmatched = addDeal()
+  assert.equal((await rows()).get(unmatched).casinos, null)
+})
+
+test('casinos: brands are grouped ignoring case and spaces, and a missing name is null', async () => {
+  accounts[TOKEN] = [igsRow('  aCME '), igsRow('ACME'), igsRow(null)]
+  const id = addDeal()
+  assert.deepEqual((await rows()).get(id).casinos, [
+    {
+      name: 'aCME',
+      metrics: {
+        clicks: 200,
+        nrc: 40,
+        ftd: 20,
+        ftd_deposits: 1001,
+        deposits: 1800,
+        withdrawals: 200,
+        ngr: 1400,
+        profit: 500,
+      },
+    },
+    { name: null, metrics: METRICS },
+  ])
+})
+
+test('casinos: empty without iGsuite rows, null when nothing was read', async () => {
+  accounts[TOKEN] = []
+  const empty = addDeal()
+  const notConnected = addDeal({ api_token: '' })
+  const rejected = addDeal({ api_token: 'wrong-token' })
+  const byId = await rows()
+  assert.deepEqual(byId.get(empty).casinos, [])
+  assert.equal(byId.get(notConnected).casinos, null)
+  assert.equal(byId.get(rejected).casinos, null)
 })
 
 test('deals on the same account share one request, and nothing is kept for the next', async () => {

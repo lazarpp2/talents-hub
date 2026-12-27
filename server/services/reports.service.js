@@ -61,7 +61,28 @@ function chooseMetrics(deal, rows, sharesAccount) {
   return { error: `No iGsuite brand is called "${deal.brand}". This account has: ${names}.` }
 }
 
-const toRow = (deal, status, { error = null, metrics = null } = {}) => ({
+// One entry for each iGsuite brand of the deal's account, for the "Split per casino" view.
+// On a shared account only the deal's own brand counts, so no figure is credited twice.
+function listCasinos(deal, rows, sharesAccount) {
+  const own = sharesAccount
+    ? rows.filter(row => brandKey(row.brandName) === brandKey(deal.brand))
+    : rows
+  if (rows.length && !own.length) return null
+
+  // A Map keeps the order in which each brand first appears.
+  const groups = new Map()
+  for (const row of own) {
+    const key = brandKey(row.brandName)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  }
+  return [...groups.values()].map(group => ({
+    name: String(group[0].brandName ?? '').trim() || null,
+    metrics: addUp(group),
+  }))
+}
+
+const toRow = (deal, status, { error = null, metrics = null, casinos = null } = {}) => ({
   deal_id: deal.id,
   client_id: deal.client_id,
   brand_id: deal.brand_id,
@@ -71,6 +92,7 @@ const toRow = (deal, status, { error = null, metrics = null } = {}) => ({
   status,
   error,
   metrics,
+  casinos,
 })
 
 export async function getReport({ start, end }) {
@@ -94,8 +116,11 @@ export async function getReport({ start, end }) {
           fetchOverview({ baseUrl: deal.base_url, token: deal.api_token, start, end }),
         )
       }
-      const result = chooseMetrics(deal, await calls.get(key), dealCounts.get(key) > 1)
-      return toRow(deal, result.error ? 'error' : 'ok', result)
+      const rows = await calls.get(key)
+      const sharesAccount = dealCounts.get(key) > 1
+      const result = chooseMetrics(deal, rows, sharesAccount)
+      const casinos = listCasinos(deal, rows, sharesAccount)
+      return toRow(deal, result.error ? 'error' : 'ok', { ...result, casinos })
     } catch (err) {
       if (err instanceof IgsuiteError) return toRow(deal, 'error', { error: err.message })
       // Never the message or stack: they could contain the token.

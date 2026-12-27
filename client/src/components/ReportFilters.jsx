@@ -16,9 +16,11 @@ export default function ReportFilters({
   period,
   range,
   filters,
+  split,
   onPeriodChange,
   onRangeChange,
   onFiltersChange,
+  onSplitChange,
 }) {
   const today = toDateString(new Date())
   const fields = [
@@ -87,6 +89,15 @@ export default function ReportFilters({
             </select>
           </label>
         ))}
+        <label className={styles.switch}>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={split}
+            onChange={event => onSplitChange(event.target.checked)}
+          />
+          Split per casino
+        </label>
         {Object.values(filters).some(Boolean) && (
           <button className={styles.button} type="button" onClick={() => onFiltersChange(EMPTY_FILTERS)}>
             Clear filters

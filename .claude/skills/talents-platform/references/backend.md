@@ -286,7 +286,7 @@ user. The original error is never logged, rethrown or attached as `cause`, becau
 token. The caller must pass a `baseUrl` and a `token` that are both set: a deal's can be `null`.
 
 `getReport({ start, end })` in `reports.service.js` gives `{ start, end, rows }`, one row per deal,
-newest first: `{ deal_id, client_id, brand_id, username, streamer, brand, status, error, metrics }`,
+newest first: `{ deal_id, client_id, brand_id, username, streamer, brand, status, error, metrics, casinos }`,
 never `base_url` or `api_token`. Deals are fetched in parallel, and those with the same account (the
 `baseUrl` origin and the token) share one call within a request. Nothing is kept between requests.
 
@@ -305,6 +305,14 @@ that applies is used:
 3. Exactly one row, and no other deal uses the account: that row, as the brand is probably only
    spelled differently in Talents.
 4. Otherwise `error`: `No iGsuite brand is called "<brand>". This account has: <names>.`
+
+`casinos` is the per-casino breakdown: one `{ name, metrics }` per iGsuite brand (grouped trimmed, any
+case, in iGsuite's order), with `name` `null` when iGsuite gives none. It is `null` for a
+`not_connected` row, a failed call, and a deal on a shared account with no row of its own brand, and
+`[]` when iGsuite sends no rows. When other deals use the account, only the deal's own brand is
+listed, so no figure is credited twice. An `error` row can still have `casinos` (rule 4 on an unshared
+account). Their sum can exceed the row's `metrics`, because the split lists all of an unshared
+account's brands.
 
 An `IgsuiteError` gives its own message. Any other error gives `Could not load the figures.`, and
 only the deal id and the error's name are logged.

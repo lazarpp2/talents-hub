@@ -4,6 +4,7 @@ import ReportFilters, { EMPTY_FILTERS } from '../components/ReportFilters.jsx'
 import ReportsTable from '../components/ReportsTable.jsx'
 import { request } from '../lib/api.js'
 import { periodRange } from '../lib/periods.js'
+import { splitPerCasino } from '../lib/reports.js'
 import styles from './ReportsPage.module.css'
 
 // A date field reports half-typed years (0002, 0020) while one is typed. Those must not load.
@@ -13,6 +14,7 @@ export default function ReportsPage() {
   const [period, setPeriod] = useState('this_month')
   const [range, setRange] = useState(() => periodRange('this_month'))
   const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [split, setSplit] = useState(false)
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -80,7 +82,7 @@ export default function ReportsPage() {
       (!filters.client_id || String(row.client_id) === filters.client_id) &&
       (!filters.brand_id || String(row.brand_id) === filters.brand_id))
     if (rows.length === 0) return <p className={styles.muted}>No deals match these filters.</p>
-    return <ReportsTable rows={rows} />
+    return <ReportsTable rows={split ? splitPerCasino(rows) : rows} split={split} />
   }
 
   return (
@@ -91,9 +93,11 @@ export default function ReportsPage() {
         period={period}
         range={range}
         filters={filters}
+        split={split}
         onPeriodChange={handlePeriodChange}
         onRangeChange={setRange}
         onFiltersChange={setFilters}
+        onSplitChange={setSplit}
       />
       {renderContent()}
     </div>

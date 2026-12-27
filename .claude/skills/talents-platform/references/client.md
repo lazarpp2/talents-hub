@@ -150,17 +150,24 @@ empty, the page links to the Clients page. A saved deal is replaced in `deals` a
 
 `ReportsPage` shows each deal's affiliate figures, which the server reads live from iGsuite
 (`GET /api/reports?start&end`, both inclusive; it can take about 25 seconds). It owns `period`
-(`this_month` at first), `range`, `filters`, `report` (`null` until loaded), `error` and `loading`.
+(`this_month` at first), `range`, `filters`, `split`, `report` (`null` until loaded), `error` and
+`loading`.
 It loads when the range changes, only while both dates are set and `start <= end`, and ignores the
 answer of an outdated request. The table shows only a report whose dates match the range, so one
 period's figures never appear under another; the filter options stay from the previous report
 meanwhile. Streamer and Brand filter in the browser with AND and cause no request. When there are no
 deals, the page links to the Clients page.
 
+`split` is the "Split per casino" switch: off at first, kept by Clear filters (it is not part of
+`filters`), not persisted, and it causes no request. When on, each filtered deal shows one row per
+casino (iGsuite brand) from the row's `casinos`, with its name in a "Casino" column; a deal without
+casinos keeps its single row. A deal whose row is an error without the split can show figures with it.
+
 | File | What it does |
 |---|---|
-| `components/ReportFilters.jsx` | `{ rows, period, range, filters, onPeriodChange, onRangeChange, onFiltersChange }`: the period buttons, From and To (Custom only, native date inputs), Streamer, Brand, Clear filters (which keeps the period). Exports `EMPTY_FILTERS` |
-| `components/ReportsTable.jsx` | `{ rows }`, already filtered: streamer, brand and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why. A "Total" row adds up the `ok` rows when there are at least two |
+| `components/ReportFilters.jsx` | `{ rows, period, range, filters, split, onPeriodChange, onRangeChange, onFiltersChange, onSplitChange }`: the period buttons, From and To (Custom only, native date inputs), Streamer, Brand, the "Split per casino" switch (never disabled), Clear filters (which keeps the period and the switch). Exports `EMPTY_FILTERS` |
+| `components/ReportsTable.jsx` | `{ rows, split }`, already filtered and split: streamer, brand, a Casino column when `split` (a dash when the name is `null`) and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why. A "Total" row adds up the `ok` rows when there are at least two |
+| `lib/reports.js` | `splitPerCasino(rows)`: one row per casino, with `status` `ok` and the casino's `metrics`; a row whose `casinos` is `null` or empty stays as it is, with `casino: null` |
 | `lib/periods.js` | `PERIODS`, `periodRange(value, today)` and `toDateString(date)`, all in local time |
 
 ## Managers page

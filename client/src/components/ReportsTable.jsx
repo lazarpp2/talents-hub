@@ -42,7 +42,7 @@ function Figures({ row }) {
   ))
 }
 
-export default function ReportsTable({ rows }) {
+export default function ReportsTable({ rows, split }) {
   const counted = rows.filter(row => row.status === 'ok')
 
   return (
@@ -52,18 +52,26 @@ export default function ReportsTable({ rows }) {
           <tr>
             <th scope="col">Streamer</th>
             <th scope="col">Brand</th>
+            {split && <th scope="col">Casino</th>}
             {METRICS.map(({ key, label }) => (
               <th key={key} className={styles.number} scope="col">{label}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => {
+          {rows.map((row, index) => {
             const streamer = `${row.streamer} (${row.username})`
             return (
-              <tr key={row.deal_id}>
+              <tr key={`${row.deal_id}-${index}`}>
                 <td><span className={styles.truncate} title={streamer}>{streamer}</span></td>
                 <td><span className={styles.truncate} title={row.brand}>{row.brand}</span></td>
+                {split && (
+                  <td>
+                    {row.casino === null
+                      ? <span className={styles.muted}>—</span>
+                      : <span className={styles.truncate} title={row.casino}>{row.casino}</span>}
+                  </td>
+                )}
                 <Figures row={row} />
               </tr>
             )
@@ -72,7 +80,7 @@ export default function ReportsTable({ rows }) {
         {counted.length >= 2 && (
           <tfoot>
             <tr>
-              <th scope="row" colSpan={2}>Total</th>
+              <th scope="row" colSpan={split ? 3 : 2}>Total</th>
               {METRICS.map(({ key }) => (
                 <td key={key} className={styles.number}><Figure value={total(counted, key)} /></td>
               ))}
