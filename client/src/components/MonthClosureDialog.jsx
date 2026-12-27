@@ -237,7 +237,7 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
   }
 
   function closeStreamers() {
-    const { rows, unavailable, closed_count: closedCount } = results[month].data
+    const { rows, ignored, unavailable, closed_count: closedCount } = results[month].data
     const chosen = rows.filter(row => ticked[row.deal_id])
     return (
       // Closing cannot be undone, so Enter in a field must not submit. The buttons still take Enter.
@@ -283,6 +283,12 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
           <p className={styles.note}>
             {closedCount === 1 ? '1 streamer is' : `${closedCount} streamers are`} already closed for
             this month.
+          </p>
+        )}
+        {ignored.length > 0 && (
+          <p className={styles.note}>
+            {ignored.length === 1 ? '1 streamer' : `${ignored.length} streamers`} with a profit under
+            10 {ignored.length === 1 ? 'is' : 'are'} not listed.
           </p>
         )}
         {unavailable.length > 0 && (

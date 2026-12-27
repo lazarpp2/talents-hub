@@ -241,7 +241,7 @@ test("iGsuite is asked for the month's first and last day", async () => {
 
 test("rows have the brand's currency and a rounded profit, and never the token", async () => {
   accounts[TOKEN] = [igsRow('Acme', 250.456)]
-  accounts[OTHER_TOKEN] = [igsRow('Europa', -10.004)]
+  accounts[OTHER_TOKEN] = [igsRow('Europa', 20.004)]
   const acme = addDeal()
   const europa = addDeal({ brand: 'Europa', currency: 'EUR', api_token: OTHER_TOKEN })
   const res = await call('GET', `/api/month-closures/months/${MONTH}`)
@@ -251,9 +251,10 @@ test("rows have the brand's currency and a rounded profit, and never the token",
     month: MONTH,
     open: true,
     rows: [
-      { deal_id: europa, ...names, brand: 'Europa', currency: 'EUR', profit: -10 },
+      { deal_id: europa, ...names, brand: 'Europa', currency: 'EUR', profit: 20 },
       { deal_id: acme, ...names, brand: 'Acme', currency: 'USD', profit: 250.46 },
     ],
+    ignored: [],
     unavailable: [],
     closed_count: 0,
   })
@@ -266,18 +267,90 @@ test("rows have the brand's currency and a rounded profit, and never the token",
   }
 })
 
-test('a month is open only when a profit is not 0', async () => {
+test('a month is open only when a profit is at least 10', async () => {
   addDeal()
   addGlobexDeal()
   for (const [first, second, open] of [
     [0, 0, false],
-    [0, 5, true],
-    [0, -5, true],
+    [9.99, -50, false],
+    [0, 10, true],
+    [-50, 10, true],
   ]) {
     accounts[TOKEN] = [igsRow('Acme', first)]
     accounts[OTHER_TOKEN] = [igsRow('Globex', second)]
     assert.equal((await getMonth()).open, open, `${first}, ${second}`)
   }
+})
+
+test('a deal with a profit under 10 is ignored', async () => {
+  const add = (brand, profit) => {
+    accounts[brand] = [igsRow(brand, profit)]
+    return addDeal({ brand, api_token: brand })
+  }
+  const under = add('Under', 9.99)
+  const zero = add('Zero', 0)
+  const negative = add('Negative', -50)
+  const exact = add('Exact', 10)
+  const rounded = add('Rounded', 9.996)
+  const data = await getMonth()
+  const names = { username: CLIENT.username, streamer: CLIENT.streamer }
+  assert.deepEqual(data.ignored, [
+    { deal_id: negative, ...names, brand: 'Negative' },
+    { deal_id: zero, ...names, brand: 'Zero' },
+    { deal_id: under, ...names, brand: 'Under' },
+  ])
+  assert.deepEqual(
+    data.rows.map(row => [row.deal_id, row.profit]),
+    [
+      [rounded, 10],
+      [exact, 10],
+    ],
+  )
+  assert.deepEqual(data.unavailable, [])
+})
+
+test("a small deal that repeats another deal's figures is ignored too", async () => {
+  accounts[TOKEN] = [igsRow('Acme', 5)]
+  const first = addDeal()
+  const second = addDeal()
+  const data = await getMonth()
+  assert.deepEqual(
+    data.ignored.map(row => row.deal_id),
+    [second, first],
+  )
+  assert.deepEqual(data.rows, [])
+  assert.deepEqual(data.unavailable, [])
+})
+
+test('an ignored deal cannot be closed', async () => {
+  const acme = addDeal()
+  const globex = addGlobexDeal()
+  accounts[OTHER_TOKEN] = [igsRow('Globex', 9)]
+  const error = `The profit of ${CLIENT.streamer} · Globex is under 10, so it cannot be closed.`
+  await assertRefused([{ deal_id: globex, profit: 9 }], error)
+  // The browser's profit does not count.
+  await assertRefused([{ deal_id: globex, profit: 12 }], error)
+  await assertRefused(
+    [
+      { deal_id: acme, profit: 250 },
+      { deal_id: globex, profit: 9 },
+    ],
+    error,
+  )
+  assert.equal(storedCount(), 0)
+})
+
+test('a correction does not affect the minimum', async () => {
+  const acme = addDeal()
+  const globex = addGlobexDeal()
+  accounts[OTHER_TOKEN] = [igsRow('Globex', 5)]
+  await assertRefused(
+    [{ deal_id: globex, profit: 5, correction: 100 }],
+    `The profit of ${CLIENT.streamer} · Globex is under 10, so it cannot be closed.`,
+  )
+  assert.equal(storedCount(), 0)
+  await assertClosed([{ deal_id: acme, profit: 250, correction: -245 }])
+  assert.equal(storedCount(), 1)
 })
 
 test('deals that cannot be closed are listed as unavailable, with the reason', async () => {
@@ -372,22 +445,22 @@ test('a correction larger than the profit gives a negative amount that is still 
 })
 
 test('totals are added up in cents, one item per month and currency', async () => {
-  accounts[TOKEN] = start => [igsRow('Acme', start.startsWith(MONTH) ? 0.1 : 7)]
-  accounts[OTHER_TOKEN] = [igsRow('Globex', 0.2)]
-  accounts.third = [igsRow('Europa', 3)]
+  accounts[TOKEN] = start => [igsRow('Acme', start.startsWith(MONTH) ? 10.1 : 70)]
+  accounts[OTHER_TOKEN] = [igsRow('Globex', 10.2)]
+  accounts.third = [igsRow('Europa', 30)]
   const acme = addDeal()
   const globex = addGlobexDeal()
   const europa = addDeal({ brand: 'Europa', currency: 'EUR', api_token: 'third' })
-  await assertClosed([{ deal_id: acme, profit: 7 }], EARLIER_MONTH)
+  await assertClosed([{ deal_id: acme, profit: 70 }], EARLIER_MONTH)
   await assertClosed([
-    { deal_id: acme, profit: 0.1 },
-    { deal_id: globex, profit: 0.2 },
-    { deal_id: europa, profit: 3 },
+    { deal_id: acme, profit: 10.1 },
+    { deal_id: globex, profit: 10.2 },
+    { deal_id: europa, profit: 30 },
   ])
   assert.deepEqual((await getClosures()).months, [
-    { month: MONTH, currency: 'EUR', profit: 3, corrections: 0, remaining: 3 },
-    { month: MONTH, currency: 'USD', profit: 0.3, corrections: 0, remaining: 0.3 },
-    { month: EARLIER_MONTH, currency: 'USD', profit: 7, corrections: 0, remaining: 7 },
+    { month: MONTH, currency: 'EUR', profit: 30, corrections: 0, remaining: 30 },
+    { month: MONTH, currency: 'USD', profit: 20.3, corrections: 0, remaining: 20.3 },
+    { month: EARLIER_MONTH, currency: 'USD', profit: 70, corrections: 0, remaining: 70 },
   ])
 })
 
@@ -435,10 +508,10 @@ test('a deal closed twice, a changed profit and a missing currency are refused',
     `The profit of ${CLIENT.streamer} · Globex has changed. Check the months again.`,
   )
 
-  accounts.third = [igsRow('Nocash', 5)]
+  accounts.third = [igsRow('Nocash', 50)]
   const nocash = addDeal({ brand: 'Nocash', api_token: 'third' })
   getDb().prepare('UPDATE brands SET currency = NULL WHERE id = ?').run(brandId('Nocash'))
-  await assertRefused([{ deal_id: nocash, profit: 5 }], 'Add a currency to Nocash first.')
+  await assertRefused([{ deal_id: nocash, profit: 50 }], 'Add a currency to Nocash first.')
 
   await assertRefused([{ deal_id: 999999, profit: 1 }], 'Deal not found')
   assert.equal(storedCount(), 1)

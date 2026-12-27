@@ -238,7 +238,7 @@ again". Its header has the "Month Closure" button, also when nothing is closed y
 2. "Close streamers": profit, an optional correction (empty means 0) and a "Close" checkbox per deal,
    with totals per currency of the ticked rows. A deal without a currency cannot be ticked. "Close
    month" sends only the ticked rows to `POST /api/month-closures`, with the profit as shown.
-   Closing cannot be undone.
+   Closing cannot be undone. Deals in `ignored` are not listed; only their number is shown.
 
 `onSaved()` is called after every successful `POST`, even if the dialog was cancelled meanwhile;
 `onClose()` only while it is still open.

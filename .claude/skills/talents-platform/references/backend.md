@@ -318,7 +318,7 @@ One deal's closed month: its iGsuite profit and a manual correction.
 | `streamer` | `TEXT NOT NULL` | Copied |
 | `brand` | `TEXT NOT NULL` | Copied, the brand's name |
 | `currency` | `TEXT NOT NULL` | Copied from the brand |
-| `profit` | `REAL NOT NULL` | From iGsuite, rounded to 2 decimals. Can be negative |
+| `profit` | `REAL NOT NULL` | From iGsuite, rounded to 2 decimals. At least 10 for new closures; older ones may be lower or negative |
 | `correction` | `REAL NOT NULL DEFAULT 0` | Added to the profit. Can be negative, at most 2 decimals |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
 
@@ -332,9 +332,13 @@ deletes a closure, and no `ON DELETE` clause: the database refuses to delete a d
 
 `closableMonths()` is the 12 completed calendar months before today's (UTC), newest first. Only these
 can be read or closed. `getClosableMonth(month)` reads the month with `getReport` and gives
-`{ month, open, rows, unavailable, closed_count }`. A closed deal is in neither list. `rows` are
+`{ month, open, rows, ignored, unavailable, closed_count }`. A closed deal is in none of the lists. A
+deal whose profit for the month, rounded to cents, is under `MIN_PROFIT` (10 in the brand's own
+currency, with no conversion; 0 and negative included) is only in `ignored`, as
+`{ deal_id, username, streamer, brand }`, even when it would otherwise be `counted`. The check is per
+deal, never a sum over a streamer's deals, and is made before any correction. `rows` are
 `{ deal_id, username, streamer, brand, currency, profit }`, with `currency` `null` for a brand without
-one. `open` is true when any row's profit is not 0. `unavailable` rows are
+one. `open` is true when there is any row. `unavailable` rows are
 `{ deal_id, username, streamer, brand, status, reason }`, with `status` `not_connected`, `error` or
 `counted`. A `counted` deal is a report row with `counted_in` set: its figures are those of another
 deal with the same account and brand, so closing it would count that profit twice.
@@ -455,8 +459,8 @@ Every API response is `{ data, error }`.
 | `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. A fix fee invoice's amount returns to the deal's balance | 401; 404 `Invoice not found` |
 | `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, streamer, brand, month, amount, currency, created_at }` | 401 |
 | `GET /api/month-closures/months` | 200 `data:` the closable months (`YYYY-MM`), newest first | 401 |
-| `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |
-| `POST /api/month-closures` `{ month, rows: [{ deal_id, profit, correction }] }` (`correction` optional) | 201 `data: { month, closed }`, with `closed` the number of deals. All or nothing | 401; 400 `Choose a month`, `Choose at least one streamer`, `Choose valid deals` or `Correction must be a number with up to 2 decimals`; 409 `<streamer> · <brand> is already closed for this month.`, `<streamer> · <brand>: <reason>` (unavailable), `Deal not found`, `Add a currency to <brand> first.` or `The profit of <streamer> · <brand> has changed. Check the months again.` |
+| `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, ignored, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |
+| `POST /api/month-closures` `{ month, rows: [{ deal_id, profit, correction }] }` (`correction` optional) | 201 `data: { month, closed }`, with `closed` the number of deals. All or nothing | 401; 400 `Choose a month`, `Choose at least one streamer`, `Choose valid deals` or `Correction must be a number with up to 2 decimals`; 409 `<streamer> · <brand> is already closed for this month.`, `<streamer> · <brand>: <reason>` (unavailable), `The profit of <streamer> · <brand> is under 10, so it cannot be closed.`, `Deal not found`, `Add a currency to <brand> first.` or `The profit of <streamer> · <brand> has changed. Check the months again.` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |

@@ -5,6 +5,9 @@ import { getReport } from './reports.service.js'
 
 const NOT_CONNECTED = 'No API connection: this deal has no Base URL or API token.'
 
+// In the brand's own currency. A deal that made less in a month is ignored in that month.
+const MIN_PROFIT = 10
+
 // The 12 completed calendar months before today's, in UTC, newest first.
 export function closableMonths(today = new Date()) {
   const year = today.getUTCFullYear()
@@ -48,38 +51,36 @@ export async function getClosableMonth(month) {
 
   const rows = []
   const unavailable = []
+  const ignored = []
   for (const row of report.rows) {
     const { deal_id, username, streamer, brand, counted_in } = row
     const deal = deals.get(deal_id)
     if (closed.has(deal_id) || !deal) continue
     // Moved to another client or brand while iGsuite answered: these figures are not its own.
     if (deal.client_id !== row.client_id || deal.brand_id !== row.brand_id) continue
+    // "|| 0" turns -0 into 0. Metrics are null on a row that could not be read.
+    const figure = row.metrics?.profit ?? null
+    const profit = figure === null ? null : toCents(figure) / 100 || 0
     const skip = (status, reason) =>
       unavailable.push({ deal_id, username, streamer, brand, status, reason })
 
-    // Before status: such a row is 'ok' and repeats another deal's figures.
-    if (counted_in) {
+    // counted_in is tested before status: such a row is 'ok' and repeats another deal's figures.
+    if (profit !== null && profit < MIN_PROFIT) {
+      ignored.push({ deal_id, username, streamer, brand })
+    } else if (counted_in) {
       skip('counted', `Counted in the row of ${counted_in.streamer} (${counted_in.username}).`)
     } else if (row.status === 'not_connected') {
       skip(row.status, NOT_CONNECTED)
     } else if (row.status === 'error') {
       skip(row.status, row.error)
-    } else if (row.metrics.profit === null) {
+    } else if (profit === null) {
       skip('error', 'iGsuite sent no profit figure.')
     } else {
-      // "|| 0" turns -0 into 0.
-      const profit = toCents(row.metrics.profit) / 100 || 0
       rows.push({ deal_id, username, streamer, brand, currency: deal.currency, profit })
     }
   }
 
-  return {
-    month,
-    open: rows.some(row => row.profit !== 0),
-    rows,
-    unavailable,
-    closed_count: closed.size,
-  }
+  return { month, open: rows.length > 0, rows, ignored, unavailable, closed_count: closed.size }
 }
 
 // Stops at the first problem.
@@ -114,6 +115,7 @@ export async function closeMonth({ month, rows }) {
   const current = await getClosableMonth(month)
   const available = new Map(current.rows.map(row => [row.deal_id, row]))
   const unavailable = new Map(current.unavailable.map(row => [row.deal_id, row]))
+  const ignored = new Map(current.ignored.map(row => [row.deal_id, row]))
 
   // No await from here to the end of the insert: the checks and the insert then run without
   // another request in between, so a deal cannot be closed by both.
@@ -125,6 +127,12 @@ export async function closeMonth({ month, rows }) {
     }
     const skipped = unavailable.get(deal_id)
     if (skipped) return { error: `${skipped.streamer} · ${skipped.brand}: ${skipped.reason}` }
+    const small = ignored.get(deal_id)
+    if (small) {
+      return {
+        error: `The profit of ${small.streamer} · ${small.brand} is under ${MIN_PROFIT}, so it cannot be closed.`,
+      }
+    }
     const row = available.get(deal_id)
     if (!row) return { error: 'Deal not found' }
     if (!row.currency) return { error: `Add a currency to ${row.brand} first.` }
