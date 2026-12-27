@@ -30,8 +30,8 @@ function addDealColumns(database) {
 
 function addBrandColumns(database) {
   const existing = new Set(database.pragma('table_info(brands)').map(column => column.name))
-  if (!existing.has('currency')) {
-    database.exec('ALTER TABLE brands ADD COLUMN currency TEXT')
+  for (const column of ['currency', 'company_name', 'company_address', 'tax_id']) {
+    if (!existing.has(column)) database.exec(`ALTER TABLE brands ADD COLUMN ${column} TEXT`)
   }
 }
 
@@ -149,7 +149,29 @@ export function getDb() {
         created_at TEXT DEFAULT (datetime('now')),
         updated_at TEXT DEFAULT (datetime('now'))
       );
-      CREATE INDEX IF NOT EXISTS idx_client_payment_methods_client ON client_payment_methods(client_id)
+      CREATE INDEX IF NOT EXISTS idx_client_payment_methods_client ON client_payment_methods(client_id);
+
+      -- A generated proforma. Everything it shows is copied here, so later edits to the brand, the
+      -- streamer or the payment details never change an issued document. The deal and brand
+      -- columns are nullable because Month Closure and Streamer Fees invoices may have neither,
+      -- and a NOT NULL could not be relaxed later.
+      CREATE TABLE IF NOT EXISTS invoices (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        source          TEXT NOT NULL,
+        deal_id         INTEGER REFERENCES deals(id),
+        streamer        TEXT NOT NULL,
+        brand           TEXT,
+        company_name    TEXT,
+        company_address TEXT,
+        tax_id          TEXT,
+        receiver        TEXT NOT NULL,
+        payment_type    TEXT NOT NULL,
+        payment_details TEXT NOT NULL,
+        amount          REAL NOT NULL,
+        currency        TEXT NOT NULL,
+        created_at      TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoices_deal ON invoices(deal_id)
     `)
     addUserColumns(db)
     addDealColumns(db)

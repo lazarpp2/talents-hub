@@ -18,6 +18,10 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with edit and delete |
 | `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
+| `/app/invoicing` | `InvoicingPage.jsx` | Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
+| `/app/invoicing/fix-fees` | `FixFeesPage.jsx` | Deals with a fix fee and the balance not yet invoiced |
+| `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
+| `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
@@ -78,7 +82,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 `ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
 `ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
-`PaymentMethodFormDialog`, `PaymentMethodPickerDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
+`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
 would lose what was typed.
 
 - **StrictMode:** never call `close()` in the effect cleanup. The effect runs twice in development,
@@ -109,7 +113,7 @@ Clients page says so.
 
 | File | What it does |
 |---|---|
-| `components/PaymentMethodFormDialog.jsx` | `{ clientId, type, method, onClose, onSaved }`: without `method` it adds (`POST`), with one it edits (`PUT /:id`, which replaces every field; the type cannot change). Required: Currency, Wallet and Network for crypto, IBAN for bank; the list is in the dialog, not in the field lists. `onSaved(item)` is called even if the dialog was cancelled meanwhile. Mounted only while open |
+| `components/PaymentMethodFormDialog.jsx` | `{ clientId, type, method, business, onClose, onSaved }`: without `method` it adds (`POST`), with one it edits (`PUT /:id`, which replaces every field; the type cannot change). With `business` (default `false`, admin only on the server) it sends `PUT /api/payment-details/<type>` for the business's own box instead: no `clientId`, always titled "Add …", and `method` only prefills the fields. Required: Currency, Wallet and Network for crypto, IBAN for bank; the list is in the dialog, not in the field lists. `onSaved(item)` is called even if the dialog was cancelled meanwhile. Mounted only while open |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/clients/:clientId/payment-methods/:id`. Keyed by item id |
 | `lib/paymentFields.js` | `CRYPTO_FIELDS` and `BANK_FIELDS` (`{ name, label, maxLength, multiline }`), shared with the business's Payment Details page. `paymentMethodSummary(method)` is one line naming a saved method, with the whole wallet or IBAN |
 
@@ -125,7 +129,7 @@ reset; a saved one is replaced in place. If no brand then has the filtered GEO, 
 |---|---|
 | `components/BrandsTable.jsx` | `{ brands, onView }`: brand, URL, main GEOs, payment type, currency (a dash when `null`) and Telegram. The eye button calls `onView(brand)` |
 | `components/BrandFilters.jsx` | `{ brands, filters, onChange }`: Search, Main GEO (those in use), Payment Type, Clear filters. Exports `EMPTY_FILTERS` |
-| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing. Loads `GET /api/aff-platforms` for the Aff Platform select. Currency is required, with nothing preselected, so a brand saved without one needs a choice at its next edit |
+| `components/BrandFormDialog.jsx` | `{ brand, onClose, onSaved }`: without `brand` it adds (`POST /api/brands`), with one it shows and edits it (`PUT /api/brands/:id`). Mounted only while open, keyed by id when editing. Loads `GET /api/aff-platforms` for the Aff Platform select. Currency is required, with nothing preselected, so a brand saved without one needs a choice at its next edit. Company Name, Tax ID and Company Address are optional in the form, but all three are needed to generate invoices |
 
 The details dialog first loads `GET /api/brands/:id`, because the list has no `api_token`. The form
 is not shown until that succeeds: `PUT` replaces the whole brand, so saving a form built from the
@@ -173,6 +177,63 @@ all. "No deals match these filters." shows only when nothing is left to list.
 | `components/ReportsTable.jsx` | `{ rows, split }`, already filtered and split: streamer, brand (a dash when `null`), a Casino column when `split` (a dash when the name is `null`) and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why, and a `counted` row one saying "Counted in the row of …". A row with its own `key` shows `streamer` as it is. A "Total" row adds up the `ok` rows when there are at least two |
 | `lib/reports.js` | `splitPerCasino(rows)`: one row per casino, with `status` `ok` and the casino's `metrics`; a row with `counted_in` gets `status` `counted` and `casino: null`; any other row whose `casinos` is `null` or empty stays as it is, with `casino: null`. `unassignedRows(items)`: one `ok` table row per unassigned item, with `key` `unassigned-<item key>`, the clients as "Streamer (username)" joined with ", " in `streamer`, and `brand: null` |
 | `lib/periods.js` | `PERIODS`, `periodRange(value, today)` and `toDateString(date)`, all in local time |
+
+## Invoicing section
+
+`InvoicingPage` has the title, a tab bar (`<nav aria-label="Invoicing">`) and an `<Outlet />` for the
+nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees" and
+"Invoices". Month Closure and Streamer Fees are not built: they are `aria-disabled` text marked
+"Soon", not links.
+
+`FixFeesPage` loads `GET /api/invoices/fix-fees` and `InvoicesPage` loads `GET /api/invoices`, each on
+mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
+They share `InvoicingTabPage.module.css`; their tables share `InvoicingTable.module.css`.
+
+| File | What it does |
+|---|---|
+| `components/FixFeesTable.jsx` | `{ rows, onGenerate }`: streamer, creation date, brand, fix fee, balance and "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Fully invoiced") when the balance is 0 |
+| `components/GenerateInvoiceDialog.jsx` | `{ fixFee, onClose, onSaved, onCreated }`: see below. Mounted only while open, keyed by `deal_id` |
+| `components/InvoicesTable.jsx` | `{ invoices }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab) and a "Sent" button, disabled for now ("Coming soon") |
+| `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026` |
+
+`GenerateInvoiceDialog` generates a proforma invoice for one fix fee row. If the row's
+`missing_brand_fields` is not empty it only says what to add to the brand, with a link to Brands.
+Otherwise it has three steps in one form:
+
+1. "Receiver": Streamer or Talents, with the deal's `payment_recipient` preselected.
+2. "Payment Details": the receiver's methods, loaded each time the step opens. For Streamer, all the
+   client's methods (the deal's `payment_method_id` preselected) with "Add Crypto" and "Add Bank".
+   For Talents, the complete ones from `GET /api/invoices/talents-payment-methods`; only an admin can
+   add a type that is not complete (`PaymentMethodFormDialog` with `business`). An added method is
+   selected. Changing the receiver clears the selection.
+3. "Generate Invoice": the receiver, method, available amount and "Invoice Amount" (at most the
+   balance), then `POST /api/invoices/fix-fees`.
+
+`onSaved()` is called after every successful `POST`, even if the dialog was cancelled meanwhile;
+`onCreated()` only while it is still open. `FixFeesPage` reloads on the first and goes to
+`/app/invoicing/invoices` on the second.
+
+### Proforma
+
+`ProformaPage` is a top-level route in `App.jsx`, wrapped in its own `ProtectedRoute`, **outside
+`AppLayout`**, so that the sidebar is neither on screen nor in the printout. React Router ranks it
+above the nested invoicing routes, so the tabs still work. Its root is `<main>`.
+
+It loads `GET /api/invoices/:id` when the id changes, with "Try again", and ignores the answer of an
+outdated request. An id that is not a number shows "Invoice not found" without a request.
+`document.title` is `Proforma <number>`, which browsers suggest as the PDF file name. The toolbar has
+"← Invoices" and "Print / Save as PDF" (`window.print()`, disabled until loaded); there is no PDF
+library.
+
+The document shows the number and date of issue, "Bill to" (the brand's company), "Pay to" (the
+streamer or "Talents", with the non-null payment fields in full), one line item ("Fix Fee — …" for
+`fix_fee`, otherwise "Services — …") and "Total due". These values are never logged, stored or put in
+the URL.
+
+Its colors are fixed light values in `ProformaPage.module.css`, not the dark tokens. The print rules
+there hide the toolbar and whiten the page. All CSS modules are bundled together, so the `body` and
+`:root` rules are limited with `:has(.page)`; `@page` (16mm margin) cannot be, and applies to
+printing any page.
 
 ## Managers page
 

@@ -15,6 +15,9 @@ const EMPTY_FORM = {
   financial_email: '',
   payment_type: '',
   currency: '',
+  company_name: '',
+  company_address: '',
+  tax_id: '',
 }
 
 // The saved brand as form values: the inputs need strings, not null.
@@ -217,6 +220,20 @@ export default function BrandFormDialog({ brand, onClose, onSaved }) {
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
+          </div>
+          {textField('company_name', 'Company Name', { maxLength: 100 })}
+          {textField('tax_id', 'Tax ID', { maxLength: 100 })}
+          <div className={`${styles.field} ${styles.wide}`}>
+            <label className={styles.label} htmlFor="brand-company_address">Company Address</label>
+            <textarea
+              id="brand-company_address"
+              className={`${styles.input} ${styles.textarea}`}
+              rows={3}
+              maxLength={255}
+              value={form.company_address}
+              onChange={e => set('company_address', e.target.value)}
+            />
+            <p className={styles.hint}>Company Name, Address and Tax ID are needed to generate invoices.</p>
           </div>
           <div className={`${styles.actions} ${styles.wide}`}>
             {error && <p className={styles.error} role="alert">{error}</p>}

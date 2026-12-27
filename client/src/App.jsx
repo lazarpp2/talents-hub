@@ -11,10 +11,14 @@ import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import ConfigurationsPage from './pages/ConfigurationsPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import DealsPage from './pages/DealsPage.jsx'
+import FixFeesPage from './pages/FixFeesPage.jsx'
 import InvitePage from './pages/InvitePage.jsx'
+import InvoicesPage from './pages/InvoicesPage.jsx'
+import InvoicingPage from './pages/InvoicingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ManagersPage from './pages/ManagersPage.jsx'
 import PaymentDetailsPage from './pages/PaymentDetailsPage.jsx'
+import ProformaPage from './pages/ProformaPage.jsx'
 import ReportsPage from './pages/ReportsPage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
 
@@ -41,6 +45,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/invite" element={<InvitePage />} />
+          <Route path="/app/invoicing/invoices/:id" element={<ProtectedRoute><ProformaPage /></ProtectedRoute>} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsPage />} />
@@ -52,6 +57,11 @@ export default function App() {
             <Route path="brands" element={<BrandsPage />} />
             <Route path="brands/deals" element={<DealsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="invoicing" element={<InvoicingPage />}>
+              <Route index element={<Navigate to="fix-fees" replace />} />
+              <Route path="fix-fees" element={<FixFeesPage />} />
+              <Route path="invoices" element={<InvoicesPage />} />
+            </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />
               <Route path="managers" element={<ManagersPage />} />

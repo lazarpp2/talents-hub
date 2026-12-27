@@ -8,6 +8,7 @@ import {
   deleteDeal,
   validateDeal,
 } from '../services/deals.service.js'
+import { dealHasInvoices, fixFeeInvoiced } from '../services/invoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
@@ -15,6 +16,20 @@ const router = Router()
 router.use(requireAuth)
 
 const notFound = res => res.status(404).json({ data: null, error: 'Deal not found' })
+const conflict = (res, error) => res.status(409).json({ data: null, error })
+
+// Why the new values would contradict the deal's invoices, or null when they do not.
+function findInvoiceConflict(deal, value) {
+  const movesDeal = value.client_id !== deal.client_id || value.brand_id !== deal.brand_id
+  if (movesDeal && dealHasInvoices(deal.id)) {
+    return 'This deal has invoices, so its client and brand cannot be changed.'
+  }
+  const invoiced = fixFeeInvoiced(deal.id)
+  if (Math.round((value.fix_fee ?? 0) * 100) < Math.round(invoiced * 100)) {
+    return `Fix Fee cannot be lower than the amount already invoiced (${invoiced.toLocaleString('en-US')}).`
+  }
+  return null
+}
 
 router.param('id', (_req, res, next, id) => (/^\d+$/.test(id) ? next() : notFound(res)))
 
@@ -39,13 +54,19 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   const { value, error } = validateDeal(req.body)
   if (error) return res.status(400).json({ data: null, error })
-  const deal = updateDeal(Number(req.params.id), value)
-  if (!deal) return notFound(res)
-  return res.json({ data: deal, error: null })
+  const id = Number(req.params.id)
+  // Holds api_token: compare against it, never send it.
+  const existing = getDealWithToken(id)
+  if (!existing) return notFound(res)
+  const refused = findInvoiceConflict(existing, value)
+  if (refused) return conflict(res, refused)
+  return res.json({ data: updateDeal(id, value), error: null })
 })
 
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id)
+  // Checked first: the invoices foreign key would otherwise throw and surface as a 500.
+  if (dealHasInvoices(id)) return conflict(res, 'This deal has invoices and cannot be deleted.')
   if (!deleteDeal(id)) return notFound(res)
   return res.json({ data: { id }, error: null })
 })

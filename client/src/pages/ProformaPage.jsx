@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
+import { request } from '../lib/api.js'
+import { formatDate, formatMoney } from '../lib/invoices.js'
+import { BANK_FIELDS, CRYPTO_FIELDS } from '../lib/paymentFields.js'
+import styles from './ProformaPage.module.css'
+
+// Only a number is sent: other words under /api/invoices are different endpoints.
+function loadInvoice(id) {
+  if (!/^\d+$/.test(id)) return Promise.reject(new Error('Invoice not found'))
+  return request(`/api/invoices/${id}`)
+}
+
+function ProformaDocument({ invoice }) {
+  const fields = invoice.payment_type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS
+  const item = invoice.source === 'fix_fee' ? 'Fix Fee' : 'Services'
+  const total = formatMoney(invoice.amount, invoice.currency)
+
+  return (
+    <article className={styles.document}>
+      <header className={styles.header}>
+        <h1 className={styles.title}>Proforma invoice</h1>
+        <dl className={styles.meta}>
+          <dt>Number</dt>
+          <dd>{invoice.number}</dd>
+          <dt>Date of issue</dt>
+          <dd>{formatDate(invoice.created_at)}</dd>
+        </dl>
+      </header>
+
+      <div className={styles.parties}>
+        <section className={styles.party}>
+          <h2 className={styles.label}>Bill to</h2>
+          <p className={styles.name}>{invoice.company_name}</p>
+          <p className={styles.address}>{invoice.company_address}</p>
+          <p>Tax ID: {invoice.tax_id}</p>
+        </section>
+
+        <section className={styles.party}>
+          <h2 className={styles.label}>Pay to</h2>
+          <p className={styles.name}>{invoice.receiver === 'streamer' ? invoice.streamer : 'Talents'}</p>
+          <p>{labelFor(PAYMENT_TYPES, invoice.payment_type)}</p>
+          <dl className={styles.payment}>
+            {fields
+              .filter(field => invoice.payment_details[field.name] !== null)
+              .map(field => (
+                <div key={field.name}>
+                  <dt>{field.label}</dt>
+                  <dd>{invoice.payment_details[field.name]}</dd>
+                </div>
+              ))}
+          </dl>
+        </section>
+      </div>
+
+      <table className={styles.items}>
+        <thead>
+          <tr>
+            <th scope="col">Description</th>
+            <th scope="col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{item} — {invoice.streamer}</td>
+            <td>{total}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p className={styles.total}>
+        <span>Total due</span>
+        <strong>{total}</strong>
+      </p>
+    </article>
+  )
+}
+
+// Outside AppLayout, so that the sidebar is neither on screen nor in the printout.
+export default function ProformaPage() {
+  const { id } = useParams()
+  // null until loaded.
+  const [invoice, setInvoice] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let ignore = false
+    setInvoice(null)
+    setError('')
+    loadInvoice(id)
+      .then(data => {
+        if (!ignore) setInvoice(data)
+      })
+      .catch(err => {
+        if (!ignore) setError(err.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [id, attempt])
+
+  // Browsers suggest the title as the PDF file name.
+  useEffect(() => {
+    document.title = invoice ? `Proforma ${invoice.number}` : 'Talents Hub — Proforma'
+  }, [invoice])
+
+  function renderContent() {
+    if (error) {
+      return (
+        <div className={styles.failure}>
+          <p className={styles.error} role="alert">{error}</p>
+          <button className={styles.button} type="button" onClick={() => setAttempt(count => count + 1)}>
+            Try again
+          </button>
+        </div>
+      )
+    }
+    if (!invoice) return <p className={styles.muted}>Loading invoice…</p>
+    return <ProformaDocument invoice={invoice} />
+  }
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.toolbar}>
+        <Link className={styles.back} to="/app/invoicing/invoices">← Invoices</Link>
+        <button className={styles.button} type="button" disabled={!invoice} onClick={() => window.print()}>
+          Print / Save as PDF
+        </button>
+      </div>
+      {renderContent()}
+    </main>
+  )
+}

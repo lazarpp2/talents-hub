@@ -501,3 +501,84 @@ test('a PUT refreshes updated_at', async () => {
   assert.notEqual(res.body.data.updated_at, old)
   assert.equal(dealRow(created.id).updated_at, res.body.data.updated_at)
 })
+
+// Runs check on a new deal that has one fix_fee invoice per amount, then removes those invoices.
+async function withInvoicedDeal(amounts, check) {
+  const { data } = (await create(FULL)).body
+  const insert = getDb().prepare(
+    `INSERT INTO invoices (source, deal_id, streamer, receiver, payment_type, payment_details, amount, currency)
+     VALUES ('fix_fee', ?, 'Tyler', 'talents', 'bank', '{}', ?, 'USD')`,
+  )
+  for (const amount of amounts) insert.run(data.id, amount)
+  try {
+    await check(data.id)
+  } finally {
+    getDb().prepare('DELETE FROM invoices WHERE deal_id = ?').run(data.id)
+  }
+}
+
+async function assertConflict(id, request, error) {
+  const before = dealRow(id)
+  const res = await request()
+  assert.equal(res.status, 409)
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(dealRow(id), before)
+}
+
+test('an invoiced deal cannot be deleted', async () => {
+  await withInvoicedDeal([100], async id => {
+    await assertConflict(
+      id,
+      () => call('DELETE', { id }),
+      'This deal has invoices and cannot be deleted.',
+    )
+  })
+})
+
+test('a deal without invoices can be deleted', async () => {
+  const { data } = (await create(FULL)).body
+  assert.equal((await call('DELETE', { id: data.id })).status, 200)
+  assert.equal(dealRow(data.id), undefined)
+})
+
+test('an invoiced deal keeps its client and brand', async () => {
+  const client = createClient(validateClient({ ...CLIENT, username: 'valkyrae' }).value)
+  const brand = createBrand(validateBrand({ ...BRAND, brand: 'Hooli' }).value)
+  const error = 'This deal has invoices, so its client and brand cannot be changed.'
+  await withInvoicedDeal([100], async id => {
+    for (const change of [{ client_id: client.id }, { brand_id: brand.id }]) {
+      const body = { ...REQUIRED, fix_fee: FULL.fix_fee, ...change }
+      await assertConflict(id, () => put(id, body), error)
+    }
+  })
+})
+
+test('the fix fee of an invoiced deal cannot go below the invoiced total', async () => {
+  const error = 'Fix Fee cannot be lower than the amount already invoiced (1,000.5).'
+  await withInvoicedDeal([600.25, 400.25], async id => {
+    for (const fix_fee of [1000.49, 0, null]) {
+      await assertConflict(id, () => put(id, { ...FULL, fix_fee }), error)
+    }
+  })
+})
+
+test('the fix fee of an invoiced deal can be lowered to the invoiced total or raised', async () => {
+  await withInvoicedDeal([0.1, 0.2], async id => {
+    for (const fix_fee of [0.3, 5000]) {
+      const res = await put(id, { ...FULL, fix_fee })
+      assert.equal(res.status, 200, String(fix_fee))
+      assert.ok(!('api_token' in res.body.data))
+      assert.equal(dealRow(id).fix_fee, fix_fee)
+    }
+  })
+})
+
+test('the other fields of an invoiced deal can be edited', async () => {
+  await withInvoicedDeal([100], async id => {
+    const changes = { cpa: 1, rs_percent: 2, description: 'edited', payment_recipient: 'talents' }
+    const res = await put(id, { ...FULL, ...changes })
+    assert.equal(res.status, 200)
+    for (const [key, value] of Object.entries(changes)) assert.equal(res.body.data[key], value, key)
+    assert.equal(res.body.data.payment_method_id, null)
+  })
+})

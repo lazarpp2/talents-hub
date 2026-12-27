@@ -7,6 +7,7 @@ import { optionalText } from './text.js'
 const MAX_TEXT_LENGTH = 100
 const MAX_TOKEN_LENGTH = 2000
 const MAX_EMAIL_LENGTH = 254
+const MAX_ADDRESS_LENGTH = 255
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const countries = new Set(COUNTRY_CODES)
@@ -25,6 +26,9 @@ export function toPublicBrand(row) {
     financial_email: row.financial_email,
     payment_type: row.payment_type,
     currency: row.currency,
+    company_name: row.company_name,
+    company_address: row.company_address,
+    tax_id: row.tax_id,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -50,10 +54,10 @@ export function createBrand(value) {
     .prepare(
       `INSERT INTO brands (
          brand, base_url, aff_platform, api_token, main_geos, telegram, financial_email,
-         payment_type, currency
+         payment_type, currency, company_name, company_address, tax_id
        ) VALUES (
          @brand, @base_url, @aff_platform, @api_token, @main_geos, @telegram, @financial_email,
-         @payment_type, @currency
+         @payment_type, @currency, @company_name, @company_address, @tax_id
        )`,
     )
     .run(toColumns(value))
@@ -68,7 +72,8 @@ export function updateBrand(id, value) {
          brand = @brand, base_url = @base_url, aff_platform = @aff_platform,
          api_token = @api_token, main_geos = @main_geos, telegram = @telegram,
          financial_email = @financial_email, payment_type = @payment_type,
-         currency = @currency,
+         currency = @currency, company_name = @company_name,
+         company_address = @company_address, tax_id = @tax_id,
          updated_at = datetime('now')
        WHERE id = @id`,
     )
@@ -124,6 +129,17 @@ export function validateBrand(body) {
     return { error: 'Choose a currency' }
   }
   value.currency = input.currency
+
+  for (const [key, label, maxLength] of [
+    ['company_name', 'Company Name', MAX_TEXT_LENGTH],
+    ['company_address', 'Company Address', MAX_ADDRESS_LENGTH],
+    ['tax_id', 'Tax ID', MAX_TEXT_LENGTH],
+  ]) {
+    value[key] = optionalText(input[key], maxLength)
+    if (value[key] === undefined) {
+      return { error: `${label} must be text of ${maxLength} characters or fewer` }
+    }
+  }
 
   return { value }
 }

@@ -1,0 +1,374 @@
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import jwt from 'jsonwebtoken'
+
+// Set before the app is imported, so nothing reads the real database or secrets.
+const tmpDir = mkdtempSync(path.join(tmpdir(), 'talents-invoices-'))
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  DB_PATH: path.join(tmpDir, 'test.db'),
+  JWT_SECRET: 'test-secret',
+})
+
+const { app } = await import('../app.js')
+const { getDb } = await import('../db/database.js')
+const { createClient, updateClient, validateClient } = await import('../services/clients.service.js')
+const { createBrand, updateBrand, validateBrand } = await import('../services/brands.service.js')
+const { createDeal, validateDeal } = await import('../services/deals.service.js')
+const { createPaymentMethod, deletePaymentMethod } = await import(
+  '../services/clientPaymentMethods.service.js'
+)
+const { saveBank, saveCrypto } = await import('../services/paymentDetails.service.js')
+const { dealHasInvoices, fixFeeInvoiced } = await import('../services/invoices.service.js')
+
+const CLIENT = {
+  username: 'ninja',
+  streamer: 'Tyler',
+  channel_url: 'https://twitch.tv/ninja',
+  deal_model: 'hybrid',
+  type: 'monthly',
+  crypto_brands: false,
+  payment_type: 'bank',
+  main_geo: 'US',
+}
+
+const BRAND = {
+  brand: 'Acme',
+  base_url: 'https://acme.example.com/',
+  main_geos: ['US'],
+  payment_type: 'bank',
+  currency: 'EUR',
+  company_name: 'Acme Ltd',
+  company_address: '1 Main Street, Valletta',
+  tax_id: 'MT12345678',
+}
+
+const CRYPTO = { currency: 'USDT', wallet: 'TXyz123AbC', network: 'TRC20' }
+const BANK = {
+  company: 'Tyler Ltd',
+  iban: 'GB82WEST12345698765432',
+  address: '3 High Street, London',
+  tax_id: 'GB999',
+}
+const TALENTS_CRYPTO = { currency: 'BTC', wallet: 'bc1qTalents', network: 'Bitcoin' }
+const TALENTS_BANK = {
+  company: 'Talents Ltd',
+  iban: 'DE89370400440532013000',
+  address: '4 Low Street, Berlin',
+  tax_id: null,
+}
+
+let server
+let origin
+let adminCookie
+let managerCookie
+let client
+let brand
+let cryptoMethod
+let bankMethod
+
+const sessionFor = (email, role) => {
+  const { lastInsertRowid } = getDb()
+    .prepare('INSERT INTO users (email, role) VALUES (?, ?)')
+    .run(email, role)
+  const token = jwt.sign({ userId: lastInsertRowid, purpose: 'session' }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+  })
+  return `token=${token}`
+}
+
+before(async () => {
+  adminCookie = sessionFor('admin@example.com', 'admin')
+  managerCookie = sessionFor('manager@example.com', 'manager')
+  client = createClient(validateClient(CLIENT).value)
+  brand = createBrand(validateBrand(BRAND).value)
+  cryptoMethod = createPaymentMethod(client.id, 'crypto', CRYPTO)
+  bankMethod = createPaymentMethod(client.id, 'bank', BANK)
+  await new Promise((resolve, reject) => {
+    server = app.listen(0, '127.0.0.1', error => (error ? reject(error) : resolve()))
+  })
+  origin = `http://127.0.0.1:${server.address().port}`
+})
+
+beforeEach(() => {
+  getDb().prepare('DELETE FROM invoices').run()
+  getDb().prepare('DELETE FROM deals').run()
+  saveCrypto(TALENTS_CRYPTO)
+  saveBank(TALENTS_BANK)
+})
+
+after(() => {
+  server.closeAllConnections()
+  server.close()
+  getDb().close()
+  rmSync(tmpDir, { recursive: true, force: true })
+})
+
+async function call(method, url = '', { body, cookie = adminCookie } = {}) {
+  const headers = {}
+  if (body) headers['content-type'] = 'application/json'
+  if (cookie) headers.cookie = cookie
+  const res = await fetch(`${origin}/api/invoices${url}`, {
+    method,
+    headers,
+    body: body && JSON.stringify(body),
+  })
+  return { status: res.status, headers: res.headers, body: await res.json() }
+}
+
+const newDeal = (overrides = {}) =>
+  createDeal(
+    validateDeal({
+      client_id: client.id,
+      brand_id: brand.id,
+      payment_recipient: 'talents',
+      fix_fee: 1000,
+      ...overrides,
+    }).value,
+  )
+
+const talentsBody = (deal, overrides) => ({
+  deal_id: deal.id,
+  receiver: 'talents',
+  payment_type: 'bank',
+  amount: 100,
+  ...overrides,
+})
+
+const post = (body, options) => call('POST', '/fix-fees', { body, ...options })
+
+const allRows = () => getDb().prepare('SELECT * FROM invoices ORDER BY id').all()
+
+const listedDeal = async deal =>
+  (await call('GET', '/fix-fees')).body.data.find(row => row.deal_id === deal.id)
+
+async function assertRejected(body, error) {
+  const before = allRows()
+  const res = await post(body)
+  assert.equal(res.status, 400, JSON.stringify(body))
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(allRows(), before)
+}
+
+test('every route without a cookie returns 401 and stores nothing', async () => {
+  const deal = newDeal()
+  for (const res of [
+    await call('GET', '/fix-fees', { cookie: null }),
+    await call('GET', '/talents-payment-methods', { cookie: null }),
+    await post(talentsBody(deal), { cookie: null }),
+    await call('GET', '', { cookie: null }),
+    await call('GET', '/1', { cookie: null }),
+  ]) {
+    assert.equal(res.status, 401)
+    assert.equal(res.body.data, null)
+  }
+  assert.deepEqual(allRows(), [])
+})
+
+test('a manager can read the Talents payment methods and generate an invoice', async () => {
+  const methods = await call('GET', '/talents-payment-methods', { cookie: managerCookie })
+  assert.equal(methods.status, 200)
+  assert.equal(methods.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(methods.body.data, [
+    { type: 'bank', complete: true, ...TALENTS_BANK },
+    { type: 'crypto', complete: true, ...TALENTS_CRYPTO },
+  ])
+  const res = await post(talentsBody(newDeal()), { cookie: managerCookie })
+  assert.equal(res.status, 201)
+})
+
+test('a Talents method with a required field missing is not complete and cannot be used', async () => {
+  saveCrypto({ ...TALENTS_CRYPTO, network: null })
+  saveBank({ ...TALENTS_BANK, iban: null })
+  const { data } = (await call('GET', '/talents-payment-methods')).body
+  assert.deepEqual(
+    data.map(method => [method.type, method.complete]),
+    [['bank', false], ['crypto', false]],
+  )
+  const deal = newDeal()
+  for (const payment_type of ['bank', 'crypto']) {
+    await assertRejected(
+      talentsBody(deal, { payment_type }),
+      'The Talents payment details are not filled in',
+    )
+  }
+})
+
+test('the fix fee list holds only deals with a fix fee, newest first', async () => {
+  const first = newDeal()
+  newDeal({ fix_fee: null })
+  newDeal({ fix_fee: 0 })
+  const second = newDeal({ fix_fee: 0.5, payment_recipient: 'streamer', payment_method_id: bankMethod.id })
+
+  const { status, body } = await call('GET', '/fix-fees')
+  assert.equal(status, 200)
+  assert.deepEqual(body.data.map(row => row.deal_id), [second.id, first.id])
+  assert.deepEqual(body.data[0], {
+    deal_id: second.id,
+    client_id: client.id,
+    username: CLIENT.username,
+    streamer: CLIENT.streamer,
+    brand_id: brand.id,
+    brand: BRAND.brand,
+    currency: 'EUR',
+    fix_fee: 0.5,
+    invoiced: 0,
+    balance: 0.5,
+    payment_recipient: 'streamer',
+    payment_method_id: bankMethod.id,
+    missing_brand_fields: [],
+    created_at: second.created_at,
+  })
+})
+
+test('partial invoices reduce the balance to exactly 0', async () => {
+  const deal = newDeal({ fix_fee: 0.3 })
+  assert.equal(dealHasInvoices(deal.id), false)
+  assert.equal(fixFeeInvoiced(deal.id), 0)
+
+  assert.equal((await post(talentsBody(deal, { amount: 0.1 }))).status, 201)
+  assert.equal((await listedDeal(deal)).balance, 0.2)
+  assert.equal(dealHasInvoices(deal.id), true)
+
+  assert.equal((await post(talentsBody(deal, { amount: 0.2 }))).status, 201)
+  const row = await listedDeal(deal)
+  assert.equal(row.invoiced, 0.3)
+  assert.equal(row.balance, 0)
+})
+
+test('an amount over the balance is rejected and nothing is stored', async () => {
+  const error = 'Invoice Amount cannot be more than the available amount'
+  const deal = newDeal({ fix_fee: 100 })
+  await assertRejected(talentsBody(deal, { amount: 100.01 }), error)
+  assert.equal((await post(talentsBody(deal, { amount: 100 }))).status, 201)
+  await assertRejected(talentsBody(deal, { amount: 0.01 }), error)
+})
+
+test('each validation error is reported', async () => {
+  const deal = newDeal()
+  for (const deal_id of [undefined, null, 1.5, String(deal.id)]) {
+    await assertRejected(talentsBody(deal, { deal_id }), 'Choose a deal')
+  }
+  await assertRejected(talentsBody(deal, { deal_id: 999999 }), 'Deal not found')
+  for (const fix_fee of [null, 0]) {
+    await assertRejected(talentsBody(newDeal({ fix_fee })), 'This deal has no Fix Fee')
+  }
+  for (const receiver of [undefined, 'brand', 'Talents']) {
+    await assertRejected(talentsBody(deal, { receiver }), 'Choose who receives the payment')
+  }
+  for (const payment_method_id of [undefined, 1.5, String(bankMethod.id)]) {
+    await assertRejected(
+      talentsBody(deal, { receiver: 'streamer', payment_method_id }),
+      'Choose a payment method',
+    )
+  }
+  const other = createClient(validateClient({ ...CLIENT, username: 'other', streamer: 'Other' }).value)
+  const othersMethod = createPaymentMethod(other.id, 'bank', BANK)
+  for (const payment_method_id of [999999, othersMethod.id]) {
+    await assertRejected(
+      talentsBody(deal, { receiver: 'streamer', payment_method_id }),
+      'Payment method not found',
+    )
+  }
+  for (const payment_type of [undefined, 'cash', 'toString']) {
+    await assertRejected(talentsBody(deal, { payment_type }), 'Choose Crypto or Bank')
+  }
+  for (const amount of [undefined, null, '100', 0, -1, 1.005]) {
+    await assertRejected(
+      talentsBody(deal, { amount }),
+      'Invoice Amount must be more than 0, with up to 2 decimals',
+    )
+  }
+})
+
+test('missing brand fields are listed and block the invoice', async () => {
+  const incomplete = createBrand(validateBrand(BRAND).value)
+  getDb()
+    .prepare('UPDATE brands SET company_name = NULL, tax_id = NULL, currency = NULL WHERE id = ?')
+    .run(incomplete.id)
+  const deal = newDeal({ brand_id: incomplete.id })
+  const labels = ['Company Name', 'Tax ID', 'Currency']
+  assert.deepEqual((await listedDeal(deal)).missing_brand_fields, labels)
+  await assertRejected(talentsBody(deal), `Add these to the brand first: ${labels.join(', ')}`)
+})
+
+test('each receiver and payment type stores its own fields', async () => {
+  const deal = newDeal()
+  for (const [body, receiver, payment_type, details] of [
+    [{ receiver: 'streamer', payment_method_id: cryptoMethod.id }, 'streamer', 'crypto', CRYPTO],
+    [{ receiver: 'streamer', payment_method_id: bankMethod.id }, 'streamer', 'bank', BANK],
+    [{ receiver: 'talents', payment_type: 'crypto' }, 'talents', 'crypto', TALENTS_CRYPTO],
+    [{ receiver: 'talents', payment_type: 'bank' }, 'talents', 'bank', TALENTS_BANK],
+  ]) {
+    // streamer, brand and currency in the body are ignored.
+    const res = await post({
+      deal_id: deal.id,
+      amount: 10.5,
+      streamer: 'x',
+      brand: 'x',
+      currency: 'USD',
+      ...body,
+    })
+    assert.equal(res.status, 201)
+    const { id, created_at, ...fields } = res.body.data
+    assert.ok(created_at)
+    assert.deepEqual(fields, {
+      number: `PF-${String(id).padStart(5, '0')}`,
+      source: 'fix_fee',
+      deal_id: deal.id,
+      streamer: CLIENT.streamer,
+      brand: BRAND.brand,
+      receiver,
+      payment_type,
+      amount: 10.5,
+      currency: 'EUR',
+    })
+
+    const one = await call('GET', `/${id}`)
+    assert.equal(one.status, 200)
+    assert.equal(one.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(one.body.data, {
+      ...res.body.data,
+      company_name: BRAND.company_name,
+      company_address: BRAND.company_address,
+      tax_id: BRAND.tax_id,
+      payment_details: details,
+    })
+  }
+
+  const list = await call('GET')
+  assert.equal(list.status, 200)
+  assert.equal(list.body.data.length, 4)
+  const ids = list.body.data.map(invoice => invoice.id)
+  assert.deepEqual(ids, [...ids].sort((a, b) => b - a))
+  for (const invoice of list.body.data) assert.ok(!('payment_details' in invoice))
+})
+
+test('later edits do not change an issued invoice', async () => {
+  const method = createPaymentMethod(client.id, 'crypto', CRYPTO)
+  const deal = newDeal()
+  const { data } = (
+    await post({ deal_id: deal.id, receiver: 'streamer', payment_method_id: method.id, amount: 5 })
+  ).body
+  const before = (await call('GET', `/${data.id}`)).body
+
+  updateBrand(
+    brand.id,
+    validateBrand({ ...BRAND, brand: 'Globex', company_name: 'Globex', currency: 'USD' }).value,
+  )
+  updateClient(client.id, validateClient({ ...CLIENT, streamer: 'Renamed' }).value)
+  assert.equal(deletePaymentMethod(client.id, method.id), true)
+
+  assert.deepEqual((await call('GET', `/${data.id}`)).body, before)
+})
+
+test('GET on an unknown or non-numeric id returns 404', async () => {
+  for (const id of [999999, 'abc']) {
+    const res = await call('GET', `/${id}`)
+    assert.equal(res.status, 404)
+    assert.deepEqual(res.body, { data: null, error: 'Invoice not found' })
+  }
+})

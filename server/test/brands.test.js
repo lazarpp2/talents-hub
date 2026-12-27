@@ -14,7 +14,7 @@ Object.assign(process.env, {
   JWT_SECRET: 'test-secret',
 })
 
-// The brands table as it was before currency, with one brand. It has to exist before the first
+// The brands table as it was before any added column, with one brand. It has to exist before the first
 // getDb() call, so that call runs the migration on it.
 const oldDb = new Database(process.env.DB_PATH)
 oldDb.exec(`
@@ -56,6 +56,9 @@ const FULL = {
   telegram: '@acme',
   financial_email: 'finance@example.com',
   currency: 'EUR',
+  company_name: 'Acme Ltd',
+  company_address: '1 Main Street, Valletta',
+  tax_id: 'MT12345678',
 }
 
 let server
@@ -104,9 +107,10 @@ const allRows = () => getDb().prepare('SELECT * FROM brands ORDER BY id').all()
 
 const NOT_FOUND = { data: null, error: 'Brand not found' }
 
-test('an existing brands table gains a null currency and keeps its rows', async () => {
+test('an existing brands table gains the new columns as null and keeps its rows', async () => {
   const columns = getDb().pragma('table_info(brands)').map(column => column.name)
-  assert.ok(columns.includes('currency'))
+  const added = ['currency', 'company_name', 'company_address', 'tax_id']
+  for (const column of added) assert.ok(columns.includes(column), column)
 
   const [row, ...rest] = allRows()
   assert.equal(rest.length, 0)
@@ -114,11 +118,11 @@ test('an existing brands table gains a null currency and keeps its rows', async 
   assert.equal(row.base_url, 'https://old.example.com/')
   assert.equal(row.main_geos, '["US"]')
   assert.equal(row.payment_type, 'crypto')
-  assert.equal(row.currency, null)
+  for (const column of added) assert.equal(row[column], null, column)
 
   const res = await call('GET')
   assert.equal(res.status, 200)
-  assert.equal(res.body.data[0].currency, null)
+  for (const column of added) assert.equal(res.body.data[0][column], null, column)
   getDb().prepare('DELETE FROM brands').run()
 })
 
@@ -172,10 +176,18 @@ test('a newer brand is listed first', async () => {
 })
 
 test('only the required fields gives null optionals', async () => {
-  const { status, body } = await create({ telegram: '  ', aff_platform: '' })
+  const { status, body } = await create({ telegram: '  ', aff_platform: '', company_name: '  ' })
   assert.equal(status, 201)
   const { data } = (await call('GET', { id: body.data.id })).body
-  for (const key of ['aff_platform', 'api_token', 'telegram', 'financial_email']) {
+  for (const key of [
+    'aff_platform',
+    'api_token',
+    'telegram',
+    'financial_email',
+    'company_name',
+    'company_address',
+    'tax_id',
+  ]) {
     assert.equal(data[key], null, key)
   }
 })
@@ -210,6 +222,15 @@ test('invalid values are rejected', async () => {
   await assertRejected({ main_geos: [] }, 'Choose at least one main GEO')
   await assertRejected({ main_geos: 'FR' }, 'Choose at least one main GEO')
   await assertRejected({ main_geos: ['XX'] }, 'Main GEOs contains an unknown country')
+  for (const [key, label, maxLength] of [
+    ['company_name', 'Company Name', 100],
+    ['company_address', 'Company Address', 255],
+    ['tax_id', 'Tax ID', 100],
+  ]) {
+    const message = `${label} must be text of ${maxLength} characters or fewer`
+    await assertRejected({ [key]: 'a'.repeat(maxLength + 1) }, message)
+    await assertRejected({ [key]: 5 }, message)
+  }
 })
 
 test('duplicate GEOs are dropped and their order kept', async () => {
@@ -233,6 +254,9 @@ test('PUT replaces the fields, keeps id and created_at, and changes the token', 
     financial_email: 'money@example.com',
     payment_type: 'bank',
     currency: 'EUR',
+    company_name: 'Globex GmbH',
+    company_address: '2 Side Street, Berlin',
+    tax_id: 'DE123456789',
   }
   const res = await call('PUT', { id: data.id, body: { ...replacement, id: 9999, created_at: 'x' } })
   assert.equal(res.status, 200)

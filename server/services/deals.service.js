@@ -112,7 +112,7 @@ export function paymentMethodHasDeals(id) {
   return Boolean(getDb().prepare('SELECT 1 FROM deals WHERE payment_method_id = ?').get(id))
 }
 
-const isAmount = n =>
+export const isAmount = n =>
   Number.isFinite(n) && n >= 0 && n <= MAX_AMOUNT && Math.round(n * 100) / 100 === n
 
 const isWholeUpTo = max => n => Number.isInteger(n) && n >= 0 && n <= max

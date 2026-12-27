@@ -1,0 +1,47 @@
+import { Router } from 'express'
+
+import {
+  listFixFees,
+  listTalentsPaymentMethods,
+  listInvoices,
+  getInvoice,
+  validateFixFeeInvoice,
+  createInvoice,
+} from '../services/invoices.service.js'
+import { requireAuth } from '../middleware/auth.js'
+
+const router = Router()
+
+// No requireAdmin: managers use Invoicing too, including the Talents payment details, which every
+// proforma for Talents shows.
+router.use(requireAuth)
+
+const notFound = res => res.status(404).json({ data: null, error: 'Invoice not found' })
+
+router.param('id', (_req, res, next, id) => (/^\d+$/.test(id) ? next() : notFound(res)))
+
+router.get('/fix-fees', (_req, res) => res.json({ data: listFixFees(), error: null }))
+
+router.get('/talents-payment-methods', (_req, res) => {
+  res.set('Cache-Control', 'no-store')
+  return res.json({ data: listTalentsPaymentMethods(), error: null })
+})
+
+// No await here: see createInvoice.
+router.post('/fix-fees', (req, res) => {
+  const { value, error } = validateFixFeeInvoice(req.body)
+  if (error) return res.status(400).json({ data: null, error })
+  return res.status(201).json({ data: createInvoice(value), error: null })
+})
+
+router.get('/', (_req, res) => res.json({ data: listInvoices(), error: null }))
+
+// Carries the payment details, so it must not be cached.
+router.get('/:id', (req, res) => {
+  const invoice = getInvoice(Number(req.params.id))
+  if (!invoice) return notFound(res)
+  res.set('Cache-Control', 'no-store')
+  return res.json({ data: invoice, error: null })
+})
+
+export default router

@@ -20,6 +20,8 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
+- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice` and `createInvoice`.
+- `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
@@ -32,8 +34,9 @@
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
 - `server/test/brands.test.js`: the brands routes, their validation and the `brands` column migration.
-- `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration and the client and payment method delete guards.
+- `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
+- `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee balance and the snapshot.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -130,8 +133,12 @@ containing a dot, with no username or password (so email addresses are rejected)
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
 | `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `updateBrand` |
 | `currency` | `TEXT` | A `BRAND_CURRENCIES` value, `USD` or `EUR`. Required when a brand is created or edited; `NULL` on brands created before the column existed |
+| `company_name` | `TEXT` | "Company Name". Optional, up to 100 characters |
+| `company_address` | `TEXT` | "Company Address". Optional, up to 255 characters |
+| `tax_id` | `TEXT` | "Tax ID". Optional, up to 100 characters |
 
-`getDb()` adds `currency` with `ALTER TABLE`; it is not in the `CREATE TABLE` statement.
+`getDb()` adds `currency`, `company_name`, `company_address` and `tax_id` with `ALTER TABLE`; they
+are not in the `CREATE TABLE` statement.
 
 There are no `CHECK` or `UNIQUE` constraints. Options are enforced by `validateBrand`.
 
@@ -257,6 +264,42 @@ that type only, and `null` for no row. Never log these values or put them in an 
 Deleting a client deletes its payment methods (the cascade). A method used by a deal cannot be
 deleted.
 
+## Schema: `invoices`
+
+A generated proforma. Month Closure and Streamer Fees invoices are to use the same table.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Lists are ordered by `id DESC` |
+| `source` | `TEXT NOT NULL` | `fix_fee` for now |
+| `deal_id` | `INTEGER REFERENCES deals(id)` | Indexed. Nullable for later sources |
+| `streamer` | `TEXT NOT NULL` | Copied |
+| `brand` | `TEXT` | Copied, the brand's name |
+| `company_name` | `TEXT` | Copied from the brand |
+| `company_address` | `TEXT` | Copied from the brand |
+| `tax_id` | `TEXT` | Copied from the brand |
+| `receiver` | `TEXT NOT NULL` | A `PAYMENT_RECIPIENTS` value |
+| `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value |
+| `payment_details` | `TEXT NOT NULL` | Copied. JSON with the fields of that type only: `{ currency, wallet, network }` or `{ company, iban, address, tax_id }` |
+| `amount` | `REAL NOT NULL` | More than 0, at most 2 decimals |
+| `currency` | `TEXT NOT NULL` | Copied from the brand |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
+
+**Snapshot rule:** everything an invoice shows is copied onto its row, so later edits to the brand,
+the streamer or the payment details never change an issued document. Never read them live.
+
+There is no `ON DELETE` clause on `deal_id`: the database refuses to delete a deal that has invoices.
+
+`toPublicInvoice(row)` gives `{ id, number, source, deal_id, streamer, brand, receiver, payment_type,
+amount, currency, created_at }`, never the payment details, and `null` for no row. `number` is `PF-`
+and the id padded to 5 digits (`PF-00001`); it is not stored. Only `getInvoice(id)` adds
+`company_name`, `company_address`, `tax_id` and `payment_details`. Never log the payment details or
+put them in an error.
+
+A deal's fix fee balance is `fix_fee` minus its `fix_fee` invoices, worked out in whole cents.
+`validateFixFeeInvoice` and `createInvoice` run synchronously in one request on one process, so two
+requests cannot both spend the same balance: put no `await` between them.
+
 ## iGsuite
 
 `fetchOverview({ baseUrl, token, start, end })` reads a deal's affiliate figures live; nothing is
@@ -358,9 +401,14 @@ Every API response is `{ data, error }`.
 | `GET /api/deals` | 200 `data:` every deal, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`) and `payment_method` (the method or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
-| `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found` |
-| `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
+| `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found`; 409 `This deal has invoices, so its client and brand cannot be changed.` or `Fix Fee cannot be lower than the amount already invoiced (<amount>).` (a `null` `fix_fee` counts as 0; lowering it to exactly the invoiced total is allowed) |
+| `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
+| `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
+| `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
+| `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |
+| `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
+| `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
@@ -377,10 +425,11 @@ Every API response is `{ data, error }`.
 - Every login failure past input validation returns the same 401: unknown email, inactive account,
   wrong password or wrong setup code.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
-  `Deal not found` or `Manager not found`.
+  `Deal not found`, `Invoice not found` or `Manager not found`.
 - 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
-  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals and reports, and
-  may list the Aff Platforms.
+  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals, reports and
+  invoices, and may list the Aff Platforms. Through `/api/invoices` they can read Talents' own payment
+  details, which every proforma for Talents shows; writing them stays admin only.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).

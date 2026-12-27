@@ -9,9 +9,18 @@ const REQUIRED = {
   bank: ['iban'],
 }
 
-// The parent mounts this only while it is open. Without method it adds, with one it edits.
+// The parent mounts this only while it is open. For a client (clientId), without method it adds,
+// with one it edits. With business it saves the business's own box of that type instead: method
+// only prefills the fields, so a half-filled box is completed, and the save replaces the whole box.
 // onSaved is called even if the dialog was cancelled meanwhile: the server has saved it.
-export default function PaymentMethodFormDialog({ clientId, type, method, onClose, onSaved }) {
+export default function PaymentMethodFormDialog({
+  clientId,
+  type,
+  method,
+  business = false,
+  onClose,
+  onSaved,
+}) {
   const dialogRef = useRef(null)
   const fields = type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS
   const [form, setForm] = useState(() =>
@@ -31,17 +40,21 @@ export default function PaymentMethodFormDialog({ clientId, type, method, onClos
     setError('')
     setPending(true)
     const path = `/api/clients/${clientId}/payment-methods`
+    function save() {
+      if (business) return request(`/api/payment-details/${type}`, { method: 'PUT', body: form })
+      if (method) return request(`${path}/${method.id}`, { method: 'PUT', body: form })
+      return request(path, { method: 'POST', body: { type, ...form } })
+    }
     try {
-      onSaved(await (method
-        ? request(`${path}/${method.id}`, { method: 'PUT', body: form })
-        : request(path, { method: 'POST', body: { type, ...form } })))
+      onSaved(await save())
     } catch (err) {
       setError(err.message)
       setPending(false)
     }
   }
 
-  const title = `${method ? 'Edit' : 'Add'} ${type === 'crypto' ? 'Crypto' : 'Bank'}`
+  const editing = Boolean(method) && !business
+  const title = `${editing ? 'Edit' : 'Add'} ${type === 'crypto' ? 'Crypto' : 'Bank'}`
 
   return (
     <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="payment-method-form-title" onClose={onClose}>
@@ -73,7 +86,7 @@ export default function PaymentMethodFormDialog({ clientId, type, method, onClos
           {error && <p className={styles.error} role="alert">{error}</p>}
           <button className={styles.button} type="button" onClick={onClose}>Cancel</button>
           <button className={styles.primary} type="submit" disabled={pending}>
-            {method
+            {editing
               ? (pending ? 'Saving…' : 'Save changes')
               : (pending ? 'Adding…' : 'Add')}
           </button>
