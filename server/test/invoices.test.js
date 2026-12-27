@@ -161,6 +161,7 @@ test('every route without a cookie returns 401 and stores nothing', async () => 
     await post(talentsBody(deal), { cookie: null }),
     await call('GET', '', { cookie: null }),
     await call('GET', '/1', { cookie: null }),
+    await call('DELETE', '/1', { cookie: null }),
   ]) {
     assert.equal(res.status, 401)
     assert.equal(res.body.data, null)
@@ -368,6 +369,62 @@ test('later edits do not change an issued invoice', async () => {
 test('GET on an unknown or non-numeric id returns 404', async () => {
   for (const id of [999999, 'abc']) {
     const res = await call('GET', `/${id}`)
+    assert.equal(res.status, 404)
+    assert.deepEqual(res.body, { data: null, error: 'Invoice not found' })
+  }
+})
+
+test('deleting a fix fee invoice returns its amount to the deal', async () => {
+  const deal = newDeal({ fix_fee: 0.3 })
+  const first = (await post(talentsBody(deal, { amount: 0.1 }))).body.data
+  const second = (await post(talentsBody(deal, { amount: 0.2 }))).body.data
+  assert.equal((await listedDeal(deal)).balance, 0)
+
+  const res = await call('DELETE', `/${second.id}`)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { data: { id: second.id }, error: null })
+  const row = await listedDeal(deal)
+  assert.equal(row.invoiced, 0.1)
+  assert.equal(row.balance, 0.2)
+  assert.equal((await call('GET', `/${second.id}`)).status, 404)
+  assert.deepEqual(allRows().map(invoice => invoice.id), [first.id])
+
+  const again = await post(talentsBody(deal, { amount: 0.2 }))
+  assert.equal(again.status, 201)
+  assert.ok(again.body.data.id > second.id)
+  assert.equal((await listedDeal(deal)).balance, 0)
+})
+
+test("deleting one deal's invoice leaves another deal's balance unchanged", async () => {
+  const deal = newDeal()
+  const other = newDeal()
+  const { data } = (await post(talentsBody(deal))).body
+  assert.equal((await post(talentsBody(other))).status, 201)
+
+  assert.equal((await call('DELETE', `/${data.id}`)).status, 200)
+  assert.equal((await listedDeal(deal)).balance, 1000)
+  assert.equal((await listedDeal(other)).balance, 900)
+})
+
+test('a manager can delete an invoice', async () => {
+  const { data } = (await post(talentsBody(newDeal()))).body
+  assert.equal((await call('DELETE', `/${data.id}`, { cookie: managerCookie })).status, 200)
+  assert.deepEqual(allRows(), [])
+})
+
+test('a deal has no invoices after its only one is deleted', async () => {
+  const deal = newDeal()
+  const { data } = (await post(talentsBody(deal))).body
+  assert.equal(dealHasInvoices(deal.id), true)
+  assert.equal((await call('DELETE', `/${data.id}`)).status, 200)
+  assert.equal(dealHasInvoices(deal.id), false)
+})
+
+test('DELETE on an unknown, non-numeric or already deleted id returns 404', async () => {
+  const { data } = (await post(talentsBody(newDeal()))).body
+  assert.equal((await call('DELETE', `/${data.id}`)).status, 200)
+  for (const id of [999999, 'abc', data.id]) {
+    const res = await call('DELETE', `/${id}`)
     assert.equal(res.status, 404)
     assert.deepEqual(res.body, { data: null, error: 'Invoice not found' })
   }

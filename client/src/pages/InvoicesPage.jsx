@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import InvoicesTable from '../components/InvoicesTable.jsx'
 import { request } from '../lib/api.js'
+import { formatMoney } from '../lib/invoices.js'
 import styles from './InvoicingTabPage.module.css'
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState(null)
   const [error, setError] = useState('')
+  const [deleting, setDeleting] = useState(null)
 
   const load = useCallback(async () => {
     setError('')
@@ -21,6 +24,13 @@ export default function InvoicesPage() {
     document.title = 'Talents Hub — Invoices'
     load()
   }, [load])
+
+  // Closes only its own dialog: a request can finish after that dialog was
+  // cancelled and another one opened.
+  function handleDeleted(id) {
+    setInvoices(current => current.filter(invoice => invoice.id !== id))
+    setDeleting(current => (current?.id === id ? null : current))
+  }
 
   function renderContent() {
     if (error) {
@@ -39,7 +49,7 @@ export default function InvoicesPage() {
         </p>
       )
     }
-    return <InvoicesTable invoices={invoices} />
+    return <InvoicesTable invoices={invoices} onDelete={setDeleting} />
   }
 
   return (
@@ -53,6 +63,20 @@ export default function InvoicesPage() {
         </div>
       </div>
       {renderContent()}
+      {deleting && (
+        <ConfirmDeleteDialog
+          key={deleting.id}
+          title="Delete invoice"
+          path={`/api/invoices/${deleting.id}`}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => handleDeleted(deleting.id)}
+        >
+          Delete {deleting.number} for {deleting.streamer}{deleting.brand !== null && ` and ${deleting.brand}`}?{' '}
+          {deleting.source === 'fix_fee' &&
+            `${formatMoney(deleting.amount, deleting.currency)} goes back to the deal's balance in Fix Fees. `}
+          This cannot be undone.
+        </ConfirmDeleteDialog>
+      )}
     </div>
   )
 }

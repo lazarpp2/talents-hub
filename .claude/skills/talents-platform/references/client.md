@@ -69,7 +69,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
-| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
+| `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, invoices, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
 | `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: three steps, "Deal Terms", "API Setup" and "Payments" (a required choice of `PAYMENT_RECIPIENTS`, with nothing preselected), in one form, then `POST /api/deals`. Choosing Streamer opens `PaymentMethodPickerDialog`; a method is then required ("Create deal" without one reopens the picker) and `payment_method_id` is sent, `null` for Talents. Loads `GET /api/brands` for the brand select; choosing a brand fills Base URL with the brand's, which stays editable, and choosing another brand replaces it; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/PaymentMethodPickerDialog.jsx` | `{ client, selected, onClose, onChoose }`: chooses one of the client's payment methods (`selected` is the current one or `null`) and adds Crypto or Bank ones through `PaymentMethodFormDialog`; a saved one is put first and selected. `onChoose(method)` gets the whole object on "Use this method". Mounted only while open |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
@@ -189,11 +189,15 @@ nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure
 mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
 They share `InvoicingTabPage.module.css`; their tables share `InvoicingTable.module.css`.
 
+`InvoicesPage` owns `deleting`, confirms with `ConfirmDeleteDialog` (`DELETE /api/invoices/:id`,
+keyed by invoice id) and removes the row. The Fix Fees balance comes back from the server the next
+time that tab is opened.
+
 | File | What it does |
 |---|---|
 | `components/FixFeesTable.jsx` | `{ rows, onGenerate }`: streamer, creation date, brand, fix fee, balance and "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Fully invoiced") when the balance is 0 |
 | `components/GenerateInvoiceDialog.jsx` | `{ fixFee, onClose, onSaved, onCreated }`: see below. Mounted only while open, keyed by `deal_id` |
-| `components/InvoicesTable.jsx` | `{ invoices }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab) and a "Sent" button, disabled for now ("Coming soon") |
+| `components/InvoicesTable.jsx` | `{ invoices, onDelete }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab) and a "Sent" button, disabled for now ("Coming soon"), and a "Delete" button that calls `onDelete(invoice)` |
 | `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026` |
 
 `GenerateInvoiceDialog` generates a proforma invoice for one fix fee row. If the row's

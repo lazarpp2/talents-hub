@@ -7,6 +7,7 @@ import {
   getInvoice,
   validateFixFeeInvoice,
   createInvoice,
+  deleteInvoice,
 } from '../services/invoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
@@ -42,6 +43,12 @@ router.get('/:id', (req, res) => {
   if (!invoice) return notFound(res)
   res.set('Cache-Control', 'no-store')
   return res.json({ data: invoice, error: null })
+})
+
+router.delete('/:id', (req, res) => {
+  const id = Number(req.params.id)
+  if (!deleteInvoice(id)) return notFound(res)
+  return res.json({ data: { id }, error: null })
 })
 
 export default router

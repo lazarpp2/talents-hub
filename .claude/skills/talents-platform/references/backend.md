@@ -20,7 +20,7 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
-- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice` and `createInvoice`.
+- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
@@ -300,6 +300,9 @@ A deal's fix fee balance is `fix_fee` minus its `fix_fee` invoices, worked out i
 `validateFixFeeInvoice` and `createInvoice` run synchronously in one request on one process, so two
 requests cannot both spend the same balance: put no `await` between them.
 
+The balance is never stored, so deleting an invoice returns its amount to the deal. A deleted
+invoice's number is not reused (`id` is `AUTOINCREMENT`).
+
 ## iGsuite
 
 `fetchOverview({ baseUrl, token, start, end })` reads a deal's affiliate figures live; nothing is
@@ -409,6 +412,7 @@ Every API response is `{ data, error }`.
 | `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |
 | `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
 | `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
+| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. A fix fee invoice's amount returns to the deal's balance | 401; 404 `Invoice not found` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |

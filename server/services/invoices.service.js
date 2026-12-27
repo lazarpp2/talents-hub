@@ -203,3 +203,8 @@ export function createInvoice(value) {
     .run(value)
   return toPublicInvoice(getRow(info.lastInsertRowid))
 }
+
+// A fix fee balance is worked out from the rows, so deleting one returns its amount to the deal.
+export function deleteInvoice(id) {
+  return getDb().prepare('DELETE FROM invoices WHERE id = ?').run(id).changes > 0
+}
