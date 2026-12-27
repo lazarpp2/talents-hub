@@ -19,9 +19,12 @@ import InvoicingPage from './pages/InvoicingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ManagersPage from './pages/ManagersPage.jsx'
 import MonthClosurePage from './pages/MonthClosurePage.jsx'
+import OurInvoicePage from './pages/OurInvoicePage.jsx'
+import OurInvoicesPage from './pages/OurInvoicesPage.jsx'
 import PaymentDetailsPage from './pages/PaymentDetailsPage.jsx'
 import ProformaPage from './pages/ProformaPage.jsx'
 import ReportsPage from './pages/ReportsPage.jsx'
+import RevenuePage from './pages/RevenuePage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
 
 function ProtectedRoute({ children }) {
@@ -48,6 +51,7 @@ export default function App() {
           <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/invite" element={<InvitePage />} />
           <Route path="/app/invoicing/invoices/:id" element={<ProtectedRoute><ProformaPage /></ProtectedRoute>} />
+          <Route path="/app/our-invoices/invoices/:id" element={<ProtectedRoute><OurInvoicePage /></ProtectedRoute>} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsPage />} />
@@ -65,6 +69,10 @@ export default function App() {
               <Route path="month-closure" element={<MonthClosurePage />} />
               <Route path="for-invoices" element={<ForInvoicesPage />} />
               <Route path="invoices" element={<InvoicesPage />} />
+            </Route>
+            <Route path="our-invoices" element={<OurInvoicesPage />}>
+              <Route index element={<Navigate to="revenue" replace />} />
+              <Route path="revenue" element={<RevenuePage />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

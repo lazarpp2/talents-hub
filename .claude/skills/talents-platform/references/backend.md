@@ -20,10 +20,12 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
-- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
+- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
 - `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
+- `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
+- `server/routes/ourInvoices.routes.js`: the `/api/our-invoices` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
@@ -40,6 +42,7 @@
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
 - `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee and closed month balances, the snapshot and the `invoices` column migration.
 - `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
+- `server/test/ourInvoices.test.js`: the Our Invoices routes, their validation, the 10% amounts, the snapshot and the AFF invoice delete guard.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -361,6 +364,51 @@ deal with the same account and brand, so closing it would count that profit twic
 request if the profit sent for a deal differs, so nothing is closed on figures the user has not seen.
 The checks and the insert have no `await` between them.
 
+## Schema: `our_invoices`
+
+Talents' own invoice to a brand, for 10% of a Fix Fee invoice or of a closed month, paid to Talents.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | |
+| `source` | `TEXT NOT NULL` | `fix_fee` or `month_closure` |
+| `invoice_id` | `INTEGER REFERENCES invoices(id)` | Unique. Set for `fix_fee`, else `NULL` |
+| `month_closure_id` | `INTEGER REFERENCES month_closures(id)` | Unique. Set for `month_closure`, else `NULL` |
+| `month` | `TEXT NOT NULL` | `YYYY-MM`. For `fix_fee`, the month the invoice was created in (UTC) |
+| `streamer` | `TEXT NOT NULL` | Copied from the invoice or closed month |
+| `brand` | `TEXT NOT NULL` | Copied from the invoice or closed month |
+| `company_name` | `TEXT NOT NULL` | Copied from the brand |
+| `company_address` | `TEXT NOT NULL` | Copied from the brand |
+| `tax_id` | `TEXT NOT NULL` | Copied from the brand |
+| `payment_type` | `TEXT NOT NULL` | A `PAYMENT_TYPES` value, Talents' own method |
+| `payment_details` | `TEXT NOT NULL` | Copied. JSON with the fields of that type only, as in `invoices` |
+| `amount` | `REAL NOT NULL` | Talents' 10%, more than 0 |
+| `currency` | `TEXT NOT NULL` | Copied from the invoice or closed month |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
+
+**Snapshot rule:** everything the invoice shows is copied onto its row, like `invoices`. Never read it
+live. The company fields are the brand's when the invoice is generated.
+
+The revenue rows are every `fix_fee` invoice (one row per generated invoice, so a fix fee invoiced in
+parts gives several) and every closed month. `month_closure` AFF invoices are not revenue rows. The
+amount is 10% of the invoice's amount, or of `profit` plus `correction`, taken in whole cents and
+rounded to the cent. It is always worked out on the server. A row with 0 or less is listed but cannot
+be invoiced.
+
+Exactly one of `invoice_id` and `month_closure_id` is set, and the unique indexes make a double
+invoice impossible. There is no `ON DELETE` clause: the database refuses to delete an AFF invoice that
+has one of these, and `invoiceHasOurInvoice` tells whether it does.
+
+`toPublicOurInvoice(row)` gives `{ id, number, source, invoice_id, month_closure_id, month, streamer,
+brand, payment_type, amount, currency, created_at }`, never the payment details, and `null` for no row.
+`number` is `TH-` and the id padded to 5 digits (`TH-00001`); it is not stored. Only `getOurInvoice(id)`
+adds `company_name`, `company_address`, `tax_id` and `payment_details`.
+
+`listRevenue()` gives `{ source, source_id, streamer, brand, month, amount, currency,
+missing_brand_fields, our_invoice, created_at }` rows, newest month first, with `our_invoice` as
+`{ id, number }` or `null`. `validateOurInvoice` and `createOurInvoice` run synchronously: put no
+`await` between them.
+
 ## iGsuite
 
 `fetchOverview({ baseUrl, token, start, end })` reads a deal's affiliate figures live; nothing is
@@ -471,7 +519,10 @@ Every API response is `{ data, error }`.
 | `POST /api/invoices/month-closures` `{ month_closure_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, as for `fix-fees` | 401; 400 `Choose a closed month`, `Closed month not found`, `This closed month has no amount to invoice`, or the message for the first problem as for `fix-fees` |
 | `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
 | `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
-| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found` |
+| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found`; 409 `This invoice is part of Our Invoices and cannot be deleted.` |
+| `GET /api/our-invoices/revenue` | 200 `data:` the revenue rows (see `our_invoices`): every `fix_fee` invoice and every closed month, newest month first: `{ source, source_id, streamer, brand, month, amount, currency, missing_brand_fields, our_invoice, created_at }` | 401 |
+| `POST /api/our-invoices` `{ source, source_id, payment_type }` | 201 `data:` the new invoice, without payment details. An `amount` in the body is ignored | 401; 400 `Choose a revenue row`, `This row has no amount to invoice`, `Add these to the brand first: <fields>`, `Choose Crypto or Bank` or `The Talents payment details are not filled in`; 404 `Revenue row not found`; 409 `An invoice has already been generated for this row.` |
+| `GET /api/our-invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
 | `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, client_id, streamer, brand, month, amount, invoiced, balance, currency, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `balance` is negative for a negative amount. `streamer`, `brand` and `currency` are the closure's; `client_id` and the payment fields are the deal's | 401 |
 | `GET /api/month-closures/months` | 200 `data:` the closable months (`YYYY-MM`), newest first | 401 |
 | `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, ignored, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |
@@ -495,8 +546,9 @@ Every API response is `{ data, error }`.
   `Deal not found`, `Invoice not found` or `Manager not found`.
 - 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
   `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals, reports,
-  invoices and month closures, and may list the Aff Platforms. Through `/api/invoices` they can read Talents' own payment
-  details, which every proforma for Talents shows; writing them stays admin only.
+  invoices, month closures and Our Invoices, and may list the Aff Platforms. Through `/api/invoices` and `/api/our-invoices`
+  they can read Talents' own payment details, which every proforma for Talents and every Our Invoices
+  invoice shows; writing them stays admin only.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands.
 - Errors thrown in a request return `Bad request` (4xx) or `Internal server error` (500).

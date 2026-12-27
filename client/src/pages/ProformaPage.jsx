@@ -8,16 +8,21 @@ import { formatMonth } from '../lib/periods.js'
 import styles from './ProformaPage.module.css'
 
 // Only a number is sent: other words under /api/invoices are different endpoints.
-function loadInvoice(id) {
+function loadInvoice(apiPath, id) {
   if (!/^\d+$/.test(id)) return Promise.reject(new Error('Invoice not found'))
-  return request(`/api/invoices/${id}`)
+  return request(`${apiPath}/${id}`)
 }
 
-function ProformaDocument({ invoice }) {
+// The line item's text. The document adds the streamer's name.
+function describeAffInvoice(invoice) {
+  if (invoice.source === 'fix_fee') return 'Fix Fee'
+  if (invoice.source === 'month_closure') return `Services, ${formatMonth(invoice.month)}`
+  return 'Services'
+}
+
+function ProformaDocument({ invoice, describe }) {
   const fields = invoice.payment_type === 'crypto' ? CRYPTO_FIELDS : BANK_FIELDS
-  let item = 'Services'
-  if (invoice.source === 'fix_fee') item = 'Fix Fee'
-  else if (invoice.source === 'month_closure') item = `Services, ${formatMonth(invoice.month)}`
+  const item = describe(invoice)
   const total = formatMoney(invoice.amount, invoice.currency)
 
   return (
@@ -81,7 +86,13 @@ function ProformaDocument({ invoice }) {
 }
 
 // Outside AppLayout, so that the sidebar is neither on screen nor in the printout.
-export default function ProformaPage() {
+// The defaults show an AFF invoice.
+export default function ProformaPage({
+  apiPath = '/api/invoices',
+  backTo = '/app/invoicing/invoices',
+  backLabel = 'Invoices',
+  describe = describeAffInvoice,
+}) {
   const { id } = useParams()
   // null until loaded.
   const [invoice, setInvoice] = useState(null)
@@ -92,7 +103,7 @@ export default function ProformaPage() {
     let ignore = false
     setInvoice(null)
     setError('')
-    loadInvoice(id)
+    loadInvoice(apiPath, id)
       .then(data => {
         if (!ignore) setInvoice(data)
       })
@@ -102,7 +113,7 @@ export default function ProformaPage() {
     return () => {
       ignore = true
     }
-  }, [id, attempt])
+  }, [apiPath, id, attempt])
 
   // Browsers suggest the title as the PDF file name.
   useEffect(() => {
@@ -121,13 +132,13 @@ export default function ProformaPage() {
       )
     }
     if (!invoice) return <p className={styles.muted}>Loading invoice…</p>
-    return <ProformaDocument invoice={invoice} />
+    return <ProformaDocument invoice={invoice} describe={describe} />
   }
 
   return (
     <main className={styles.page}>
       <div className={styles.toolbar}>
-        <Link className={styles.back} to="/app/invoicing/invoices">← Invoices</Link>
+        <Link className={styles.back} to={backTo}>← {backLabel}</Link>
         <button className={styles.button} type="button" disabled={!invoice} onClick={() => window.print()}>
           Print / Save as PDF
         </button>

@@ -7,9 +7,10 @@ and CSS Modules in `client/`, built into `dist/` by `npm run build` and served o
 signed-in area, with a placeholder dashboard, a Clients page with client profiles (details and payment
 details), a Brands page, a Deals page, a Reports page (affiliate figures per deal, read live from
 iGsuite), an AFF Invoicing section (Fix Fees balances, month closure, the closed amounts for invoice
-and the proforma invoices generated) and an admin-only Configurations section (Managers, Aff Systems,
-where Aff Platforms are added, and Payment Details, the business's own crypto and bank details). The
-wider product is not defined yet.
+and the proforma invoices generated), an Our Invoices section (Talents' own 10% from Fix Fee invoices
+and closed months, with an invoice per row) and an admin-only Configurations section (Managers, Aff
+Systems, where Aff Platforms are added, and Payment Details, the business's own crypto and bank
+details). The wider product is not defined yet.
 
 ## Start here
 

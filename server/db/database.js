@@ -200,7 +200,30 @@ export function getDb() {
         created_at TEXT DEFAULT (datetime('now'))
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_month_closures_deal_month
-        ON month_closures(deal_id, month)
+        ON month_closures(deal_id, month);
+
+      -- Talents' own invoice to a brand, for 10% of a Fix Fee invoice or of a closed month. Everything
+      -- it shows is copied here, like invoices. Exactly one of invoice_id and month_closure_id is
+      -- set, and the unique indexes make a double invoice impossible.
+      CREATE TABLE IF NOT EXISTS our_invoices (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        source           TEXT NOT NULL,
+        invoice_id       INTEGER REFERENCES invoices(id),
+        month_closure_id INTEGER REFERENCES month_closures(id),
+        month            TEXT NOT NULL,
+        streamer         TEXT NOT NULL,
+        brand            TEXT NOT NULL,
+        company_name     TEXT NOT NULL,
+        company_address  TEXT NOT NULL,
+        tax_id           TEXT NOT NULL,
+        payment_type     TEXT NOT NULL,
+        payment_details  TEXT NOT NULL,
+        amount           REAL NOT NULL,
+        currency         TEXT NOT NULL,
+        created_at       TEXT DEFAULT (datetime('now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_our_invoices_invoice ON our_invoices(invoice_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_our_invoices_closure ON our_invoices(month_closure_id)
     `)
     addUserColumns(db)
     addDealColumns(db)

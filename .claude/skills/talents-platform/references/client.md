@@ -24,6 +24,9 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/invoicing/for-invoices` | `ForInvoicesPage.jsx` | Closed deal months and the balance of each not yet invoiced |
 | `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
+| `/app/our-invoices` | `OurInvoicesPage.jsx` | Our Invoices tabs, for admins and managers. Redirects to `revenue` |
+| `/app/our-invoices/revenue` | `RevenuePage.jsx` | Talents' 10% of each Fix Fee invoice and closed deal month |
+| `/app/our-invoices/invoices/:id` | `OurInvoicePage.jsx` | One of Talents' own invoices, printable, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
@@ -84,7 +87,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 `ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
 `ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
-`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
+`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `GenerateOurInvoiceDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
 opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not
 close them, which in the form
 would lose what was typed.
@@ -186,7 +189,8 @@ all. "No deals match these filters." shows only when nothing is left to list.
 
 `InvoicingPage` has the title, a tab bar (`<nav aria-label="AFF Invoicing">`) and an `<Outlet />` for the
 nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees",
-"For Invoices" and "Invoices". Streamer Fees is not built: it is `aria-disabled` text marked "Soon", not a link.
+"For Invoices" and "Invoices". Streamer Fees is not built: it is a `components/SoonTab.jsx`, `aria-disabled`
+text marked "Soon", not a link.
 
 `FixFeesPage` loads `GET /api/invoices/fix-fees` and `InvoicesPage` loads `GET /api/invoices`, each on
 mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
@@ -263,14 +267,19 @@ open for.
 `AppLayout`**, so that the sidebar is neither on screen nor in the printout. React Router ranks it
 above the nested invoicing routes, so the tabs still work. Its root is `<main>`.
 
-It loads `GET /api/invoices/:id` when the id changes, with "Try again", and ignores the answer of an
+Its props, with their defaults for AFF invoices: `apiPath` (`/api/invoices`), `backTo`
+(`/app/invoicing/invoices`), `backLabel` (`Invoices`) and `describe(invoice)`, which returns the line
+item's text without the streamer (`describeAffInvoice`).
+
+It loads `GET <apiPath>/:id` when the id changes, with "Try again", and ignores the answer of an
 outdated request. An id that is not a number shows "Invoice not found" without a request.
 `document.title` is `Proforma <number>`, which browsers suggest as the PDF file name. The toolbar has
-"← Invoices" and "Print / Save as PDF" (`window.print()`, disabled until loaded); there is no PDF
+"← <backLabel>" and "Print / Save as PDF" (`window.print()`, disabled until loaded); there is no PDF
 library.
 
 The document shows the number and date of issue, "Bill to" (the brand's company), "Pay to" (the
-streamer or "Talents", with the non-null payment fields in full), one line item ("Fix Fee — …" for
+streamer or "Talents", with the non-null payment fields in full; "Talents" whenever `receiver` is not
+`streamer`), one line item (for AFF invoices "Fix Fee — …" for
 `fix_fee`, "Services, November 2026 — …" with the closed month for `month_closure`, otherwise
 "Services — …") and "Total due". These values are never logged, stored or put in
 the URL.
@@ -279,6 +288,37 @@ Its colors are fixed light values in `ProformaPage.module.css`, not the dark tok
 there hide the toolbar and whiten the page. All CSS modules are bundled together, so the `body` and
 `:root` rules are limited with `:has(.page)`; `@page` (16mm margin) cannot be, and applies to
 printing any page.
+
+## Our Invoices section
+
+`OurInvoicesPage` has the title, a tab bar (`<nav aria-label="Our Invoices">`) and an `<Outlet />`,
+styled like AFF Invoicing. The tabs are "Revenue" and "Invoices"; Invoices is not built yet (a
+`SoonTab`).
+
+`RevenuePage` loads `GET /api/our-invoices/revenue` on mount, with a count and "Try again". The rows
+are shown in the server's order. It owns `generating`, the row `GenerateOurInvoiceDialog` is open for
+(keyed by `source` and `source_id`), and reloads on `onSaved`, so the user stays on the page and the
+row shows its invoice number. When there are no rows, the page links to Fix Fees and Month Closure.
+
+| File | What it does |
+|---|---|
+| `components/RevenueTable.jsx` | `{ rows, onGenerate }`: streamer, brand, month, type ("Fix Fee" or "Revenue"), amount (negative in red) and either "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Nothing to invoice") when the amount is 0 or less, or the invoice number with an eye link to it. Rows are keyed by `source` and `source_id`, as `source_id` is unique only within a source |
+
+### Our Invoices: document and dialog
+
+`OurInvoicePage` renders `ProformaPage` with `apiPath` `/api/our-invoices`, `backTo`
+`/app/our-invoices/revenue`, `backLabel` "Revenue" and its own `describe`: "Agency fee, 10% of Fix
+Fee, November 2026" for `fix_fee`, "Agency fee, 10% of Revenue, November 2026" for `month_closure`.
+Like the AFF proforma it is a top-level route in its own `ProtectedRoute`.
+
+`components/GenerateOurInvoiceDialog.jsx` (`{ item, onClose, onSaved }`, mounted only while open)
+generates Talents' own invoice for one revenue row. It uses `GenerateInvoiceDialog.module.css`. If
+`item.missing_brand_fields` is not empty it only says what to add to the brand. Otherwise it is one
+form: Type and Amount, read-only, and a required "Payment method" among the complete ones from
+`GET /api/invoices/talents-payment-methods`, with nothing preselected. An admin can add an incomplete
+type (`PaymentMethodFormDialog` with `business`), which is then selected. It posts
+`{ source, source_id, payment_type }` to `/api/our-invoices`, then calls `onSaved()`, even if it was
+cancelled meanwhile, and `onClose()` only while it is still open.
 
 ## Managers page
 

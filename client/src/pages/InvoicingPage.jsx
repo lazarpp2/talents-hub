@@ -1,18 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import SoonTab from '../components/SoonTab.jsx'
 import styles from './InvoicingPage.module.css'
 
 function tabClass({ isActive }) {
   return isActive ? `${styles.tab} ${styles.active}` : styles.tab
-}
-
-// A tab that is not built yet: text only, so it cannot be focused or followed.
-function SoonTab({ children }) {
-  return (
-    <span className={`${styles.tab} ${styles.disabled}`} aria-disabled="true">
-      {children}
-      <small className={styles.soon}>Soon</small>
-    </span>
-  )
 }
 
 export default function InvoicingPage() {

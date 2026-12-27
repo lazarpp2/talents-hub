@@ -1,0 +1,37 @@
+import { Router } from 'express'
+
+import {
+  listRevenue,
+  getOurInvoice,
+  validateOurInvoice,
+  createOurInvoice,
+} from '../services/ourInvoices.service.js'
+import { requireAuth } from '../middleware/auth.js'
+
+const router = Router()
+
+// No requireAdmin: managers use Our Invoices too, like AFF Invoicing.
+router.use(requireAuth)
+
+const notFound = res => res.status(404).json({ data: null, error: 'Invoice not found' })
+
+router.param('id', (_req, res, next, id) => (/^\d+$/.test(id) ? next() : notFound(res)))
+
+router.get('/revenue', (_req, res) => res.json({ data: listRevenue(), error: null }))
+
+// No await here: see createOurInvoice.
+router.post('/', (req, res) => {
+  const { value, error, status } = validateOurInvoice(req.body)
+  if (error) return res.status(status).json({ data: null, error })
+  return res.status(201).json({ data: createOurInvoice(value), error: null })
+})
+
+// Carries the payment details, so it must not be cached.
+router.get('/:id', (req, res) => {
+  const invoice = getOurInvoice(Number(req.params.id))
+  if (!invoice) return notFound(res)
+  res.set('Cache-Control', 'no-store')
+  return res.json({ data: invoice, error: null })
+})
+
+export default router

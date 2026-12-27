@@ -7,6 +7,7 @@ import brandsRoutes from './routes/brands.routes.js'
 import dealsRoutes from './routes/deals.routes.js'
 import reportsRoutes from './routes/reports.routes.js'
 import invoicesRoutes from './routes/invoices.routes.js'
+import ourInvoicesRoutes from './routes/ourInvoices.routes.js'
 import monthClosuresRoutes from './routes/monthClosures.routes.js'
 import managersRoutes from './routes/managers.routes.js'
 import affPlatformsRoutes from './routes/affPlatforms.routes.js'
@@ -34,6 +35,7 @@ app.use('/api/brands', brandsRoutes)
 app.use('/api/deals', dealsRoutes)
 app.use('/api/reports', reportsRoutes)
 app.use('/api/invoices', invoicesRoutes)
+app.use('/api/our-invoices', ourInvoicesRoutes)
 app.use('/api/month-closures', monthClosuresRoutes)
 app.use('/api/managers', managersRoutes)
 app.use('/api/aff-platforms', affPlatformsRoutes)

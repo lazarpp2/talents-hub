@@ -10,6 +10,7 @@ import {
   createInvoice,
   deleteInvoice,
 } from '../services/invoices.service.js'
+import { invoiceHasOurInvoice } from '../services/ourInvoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
@@ -55,6 +56,11 @@ router.get('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id)
+  // Checked first: the our_invoices foreign key would otherwise throw and surface as a 500.
+  if (invoiceHasOurInvoice(id)) {
+    const error = 'This invoice is part of Our Invoices and cannot be deleted.'
+    return res.status(409).json({ data: null, error })
+  }
   if (!deleteInvoice(id)) return notFound(res)
   return res.json({ data: { id }, error: null })
 })
