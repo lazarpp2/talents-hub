@@ -12,6 +12,7 @@ import ConfigurationsPage from './pages/ConfigurationsPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import DealsPage from './pages/DealsPage.jsx'
 import FixFeesPage from './pages/FixFeesPage.jsx'
+import ForInvoicesPage from './pages/ForInvoicesPage.jsx'
 import InvitePage from './pages/InvitePage.jsx'
 import InvoicesPage from './pages/InvoicesPage.jsx'
 import InvoicingPage from './pages/InvoicingPage.jsx'
@@ -62,6 +63,7 @@ export default function App() {
               <Route index element={<Navigate to="fix-fees" replace />} />
               <Route path="fix-fees" element={<FixFeesPage />} />
               <Route path="month-closure" element={<MonthClosurePage />} />
+              <Route path="for-invoices" element={<ForInvoicesPage />} />
               <Route path="invoices" element={<InvoicesPage />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>

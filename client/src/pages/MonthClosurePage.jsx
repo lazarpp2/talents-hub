@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import ClosedMonthsTable from '../components/ClosedMonthsTable.jsx'
-import ForInvoiceTable from '../components/ForInvoiceTable.jsx'
 import MonthClosureDialog from '../components/MonthClosureDialog.jsx'
 import { request } from '../lib/api.js'
 import styles from './InvoicingTabPage.module.css'
@@ -40,21 +39,6 @@ export default function MonthClosurePage() {
     return <ClosedMonthsTable months={closures.months} />
   }
 
-  function renderForInvoice() {
-    const rows = closures.for_invoice
-    return (
-      <section className={styles.section}>
-        <div className={styles.heading}>
-          <h3 className={styles.title}>For Invoice</h3>
-          <p className={styles.muted}>{rows.length} {rows.length === 1 ? 'row' : 'rows'}</p>
-        </div>
-        {rows.length === 0
-          ? <p className={styles.muted}>Nothing to invoice yet.</p>
-          : <ForInvoiceTable rows={rows} />}
-      </section>
-    )
-  }
-
   return (
     <div className={styles.page}>
       <div className={styles.header}>
@@ -66,7 +50,6 @@ export default function MonthClosurePage() {
         </button>
       </div>
       {renderContent()}
-      {closures && !error && renderForInvoice()}
       {closing && <MonthClosureDialog onClose={() => setClosing(false)} onSaved={load} />}
     </div>
   )

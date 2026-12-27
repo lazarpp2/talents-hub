@@ -20,7 +20,8 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
 | `/app/invoicing` | `InvoicingPage.jsx` | AFF Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
 | `/app/invoicing/fix-fees` | `FixFeesPage.jsx` | Deals with a fix fee and the balance not yet invoiced |
-| `/app/invoicing/month-closure` | `MonthClosurePage.jsx` | Closed months, "For Invoice" rows and the "Month Closure" pop-up |
+| `/app/invoicing/month-closure` | `MonthClosurePage.jsx` | Closed months and the "Month Closure" pop-up |
+| `/app/invoicing/for-invoices` | `ForInvoicesPage.jsx` | Closed deal months waiting to be invoiced |
 | `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
@@ -184,8 +185,8 @@ all. "No deals match these filters." shows only when nothing is left to list.
 ## AFF Invoicing section
 
 `InvoicingPage` has the title, a tab bar (`<nav aria-label="AFF Invoicing">`) and an `<Outlet />` for the
-nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees" and
-"Invoices". Streamer Fees is not built: it is `aria-disabled` text marked "Soon", not a link.
+nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees",
+"For Invoices" and "Invoices". Streamer Fees is not built: it is `aria-disabled` text marked "Soon", not a link.
 
 `FixFeesPage` loads `GET /api/invoices/fix-fees` and `InvoicesPage` loads `GET /api/invoices`, each on
 mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
@@ -225,9 +226,12 @@ Otherwise it has three steps in one form:
 
 ### Month Closure
 
-`MonthClosurePage` loads `GET /api/month-closures` (`{ months, for_invoice }`) on mount, with "Try
-again". Its header has the "Month Closure" button, also when nothing is closed yet; the dialog's
-`onSaved` is the page's load.
+`MonthClosurePage` loads `GET /api/month-closures` (`{ months, for_invoice }`) on mount and uses only
+`months`, with "Try again". Its header has the "Month Closure" button, also when nothing is closed
+yet; the dialog's `onSaved` is the page's load.
+
+`ForInvoicesPage` loads the same endpoint on mount and shows `for_invoice`, with a count and "Try
+again", using `InvoicingTabPage.module.css`.
 
 `MonthClosureDialog` has two steps:
 

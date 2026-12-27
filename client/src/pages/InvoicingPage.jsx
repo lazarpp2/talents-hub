@@ -23,6 +23,7 @@ export default function InvoicingPage() {
         <NavLink to="/app/invoicing/fix-fees" className={tabClass}>Fix Fees</NavLink>
         <NavLink to="/app/invoicing/month-closure" className={tabClass}>Month Closure</NavLink>
         <SoonTab>Streamer Fees</SoonTab>
+        <NavLink to="/app/invoicing/for-invoices" className={tabClass}>For Invoices</NavLink>
         <NavLink to="/app/invoicing/invoices" className={tabClass}>Invoices</NavLink>
       </nav>
       <Outlet />
