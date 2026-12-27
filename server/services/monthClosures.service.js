@@ -1,0 +1,195 @@
+import { getDb } from '../db/database.js'
+import { isAmount } from './deals.service.js'
+import { toCents } from './invoices.service.js'
+import { getReport } from './reports.service.js'
+
+const NOT_CONNECTED = 'No API connection: this deal has no Base URL or API token.'
+
+// The 12 completed calendar months before today's, in UTC, newest first.
+export function closableMonths(today = new Date()) {
+  const year = today.getUTCFullYear()
+  const month = today.getUTCMonth()
+  return Array.from({ length: 12 }, (_, index) =>
+    new Date(Date.UTC(year, month - index - 1, 1)).toISOString().slice(0, 7),
+  )
+}
+
+function monthPeriod(month) {
+  const [year, number] = month.split('-').map(Number)
+  // Day 0 of the next month is the last day of this one.
+  const end = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
+  return { start: `${month}-01`, end }
+}
+
+const findClosure = (dealId, month) =>
+  getDb()
+    .prepare('SELECT streamer, brand FROM month_closures WHERE deal_id = ? AND month = ?')
+    .get(dealId, month)
+
+export async function getClosableMonth(month) {
+  const report = await getReport(monthPeriod(month))
+
+  // Read after the await, so closures and deal changes made while iGsuite answered are seen.
+  const closed = new Set(
+    getDb()
+      .prepare('SELECT deal_id FROM month_closures WHERE month = ?')
+      .all(month)
+      .map(closure => closure.deal_id),
+  )
+  const deals = new Map(
+    getDb()
+      .prepare(
+        `SELECT deals.id, deals.client_id, deals.brand_id, brands.currency
+         FROM deals JOIN brands ON brands.id = deals.brand_id`,
+      )
+      .all()
+      .map(deal => [deal.id, deal]),
+  )
+
+  const rows = []
+  const unavailable = []
+  for (const row of report.rows) {
+    const { deal_id, username, streamer, brand, counted_in } = row
+    const deal = deals.get(deal_id)
+    if (closed.has(deal_id) || !deal) continue
+    // Moved to another client or brand while iGsuite answered: these figures are not its own.
+    if (deal.client_id !== row.client_id || deal.brand_id !== row.brand_id) continue
+    const skip = (status, reason) =>
+      unavailable.push({ deal_id, username, streamer, brand, status, reason })
+
+    // Before status: such a row is 'ok' and repeats another deal's figures.
+    if (counted_in) {
+      skip('counted', `Counted in the row of ${counted_in.streamer} (${counted_in.username}).`)
+    } else if (row.status === 'not_connected') {
+      skip(row.status, NOT_CONNECTED)
+    } else if (row.status === 'error') {
+      skip(row.status, row.error)
+    } else if (row.metrics.profit === null) {
+      skip('error', 'iGsuite sent no profit figure.')
+    } else {
+      // "|| 0" turns -0 into 0.
+      const profit = toCents(row.metrics.profit) / 100 || 0
+      rows.push({ deal_id, username, streamer, brand, currency: deal.currency, profit })
+    }
+  }
+
+  return {
+    month,
+    open: rows.some(row => row.profit !== 0),
+    rows,
+    unavailable,
+    closed_count: closed.size,
+  }
+}
+
+// Stops at the first problem.
+export function validateClosure(body) {
+  const { month, rows } = body ?? {}
+  if (!closableMonths().includes(month)) return { error: 'Choose a month' }
+  if (!Array.isArray(rows) || rows.length === 0) return { error: 'Choose at least one streamer' }
+
+  const value = []
+  const seen = new Set()
+  for (const item of rows) {
+    const dealId = item?.deal_id
+    if (typeof item !== 'object' || !Number.isSafeInteger(dealId) || seen.has(dealId)) {
+      return { error: 'Choose valid deals' }
+    }
+    seen.add(dealId)
+    if (!Number.isFinite(item.profit)) return { error: 'Choose valid deals' }
+    const correction = item.correction ?? 0
+    // The type first: Math.abs converts strings.
+    if (typeof correction !== 'number' || !isAmount(Math.abs(correction))) {
+      return { error: 'Correction must be a number with up to 2 decimals' }
+    }
+    value.push({ deal_id: dealId, profit: item.profit, correction: correction || 0 })
+  }
+
+  return { value: { month, rows: value } }
+}
+
+// Takes the value validateClosure returned, never a raw request body.
+export async function closeMonth({ month, rows }) {
+  // Profits always come from iGsuite, never from the browser.
+  const current = await getClosableMonth(month)
+  const available = new Map(current.rows.map(row => [row.deal_id, row]))
+  const unavailable = new Map(current.unavailable.map(row => [row.deal_id, row]))
+
+  // No await from here to the end of the insert: the checks and the insert then run without
+  // another request in between, so a deal cannot be closed by both.
+  const inserts = []
+  for (const { deal_id, profit, correction } of rows) {
+    const closure = findClosure(deal_id, month)
+    if (closure) {
+      return { error: `${closure.streamer} · ${closure.brand} is already closed for this month.` }
+    }
+    const skipped = unavailable.get(deal_id)
+    if (skipped) return { error: `${skipped.streamer} · ${skipped.brand}: ${skipped.reason}` }
+    const row = available.get(deal_id)
+    if (!row) return { error: 'Deal not found' }
+    if (!row.currency) return { error: `Add a currency to ${row.brand} first.` }
+    if (toCents(row.profit) !== toCents(profit)) {
+      return {
+        error: `The profit of ${row.streamer} · ${row.brand} has changed. Check the months again.`,
+      }
+    }
+    inserts.push({
+      deal_id,
+      month,
+      streamer: row.streamer,
+      brand: row.brand,
+      currency: row.currency,
+      profit: row.profit,
+      correction,
+    })
+  }
+
+  const insert = getDb().prepare(
+    `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
+     VALUES (@deal_id, @month, @streamer, @brand, @currency, @profit, @correction)`,
+  )
+  getDb().transaction(() => inserts.forEach(values => insert.run(values)))()
+
+  return { value: { month, closed: inserts.length } }
+}
+
+// Added up in whole cents. A month has one item per currency: they cannot be added together.
+export function listClosures() {
+  const months = getDb()
+    .prepare(
+      `SELECT month, currency,
+              SUM(CAST(ROUND(profit * 100) AS INTEGER)) AS profit_cents,
+              SUM(CAST(ROUND(correction * 100) AS INTEGER)) AS correction_cents
+       FROM month_closures
+       GROUP BY month, currency
+       ORDER BY month DESC, currency`,
+    )
+    .all()
+    .map(({ month, currency, profit_cents, correction_cents }) => ({
+      month,
+      currency,
+      profit: profit_cents / 100,
+      corrections: correction_cents / 100,
+      remaining: (profit_cents + correction_cents) / 100,
+    }))
+
+  const for_invoice = getDb()
+    .prepare('SELECT * FROM month_closures ORDER BY id DESC')
+    .all()
+    .map(row => ({
+      id: row.id,
+      deal_id: row.deal_id,
+      streamer: row.streamer,
+      brand: row.brand,
+      month: row.month,
+      amount: (toCents(row.profit) + toCents(row.correction)) / 100,
+      currency: row.currency,
+      created_at: row.created_at,
+    }))
+
+  return { months, for_invoice }
+}
+
+export function dealHasClosures(dealId) {
+  return Boolean(getDb().prepare('SELECT 1 FROM month_closures WHERE deal_id = ?').get(dealId))
+}

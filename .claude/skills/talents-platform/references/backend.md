@@ -22,6 +22,8 @@
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
 - `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
+- `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
+- `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
 - `server/services/affPlatforms.service.js`: Aff Platform queries, `toPublicAffPlatform` and `validateAffPlatform`.
@@ -37,6 +39,7 @@
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
 - `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee balance and the snapshot.
+- `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -303,6 +306,43 @@ requests cannot both spend the same balance: put no `await` between them.
 The balance is never stored, so deleting an invoice returns its amount to the deal. A deleted
 invoice's number is not reused (`id` is `AUTOINCREMENT`).
 
+## Schema: `month_closures`
+
+One deal's closed month: its iGsuite profit and a manual correction.
+
+| Column | Definition | Notes |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | `for_invoice` is ordered by `id DESC` |
+| `deal_id` | `INTEGER NOT NULL REFERENCES deals(id)` | |
+| `month` | `TEXT NOT NULL` | `YYYY-MM` |
+| `streamer` | `TEXT NOT NULL` | Copied |
+| `brand` | `TEXT NOT NULL` | Copied, the brand's name |
+| `currency` | `TEXT NOT NULL` | Copied from the brand |
+| `profit` | `REAL NOT NULL` | From iGsuite, rounded to 2 decimals. Can be negative |
+| `correction` | `REAL NOT NULL DEFAULT 0` | Added to the profit. Can be negative, at most 2 decimals |
+| `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
+
+**Snapshot rule:** the names, currency and figures are copied onto the row, so later renames, edits and
+changes in iGsuite never change a closed month. Never read them live.
+
+A unique index on `(deal_id, month)` makes closing a deal twice impossible. The amount to invoice is
+`profit` plus `correction`, worked out in whole cents and not stored; it can be negative. Totals are
+per month and currency, because currencies cannot be added together. There is no route that edits or
+deletes a closure, and no `ON DELETE` clause: the database refuses to delete a deal that has closures.
+
+`closableMonths()` is the 12 completed calendar months before today's (UTC), newest first. Only these
+can be read or closed. `getClosableMonth(month)` reads the month with `getReport` and gives
+`{ month, open, rows, unavailable, closed_count }`. A closed deal is in neither list. `rows` are
+`{ deal_id, username, streamer, brand, currency, profit }`, with `currency` `null` for a brand without
+one. `open` is true when any row's profit is not 0. `unavailable` rows are
+`{ deal_id, username, streamer, brand, status, reason }`, with `status` `not_connected`, `error` or
+`counted`. A `counted` deal is a report row with `counted_in` set: its figures are those of another
+deal with the same account and brand, so closing it would count that profit twice.
+
+`closeMonth` reads the profits from iGsuite again, never from the browser, and refuses the whole
+request if the profit sent for a deal differs, so nothing is closed on figures the user has not seen.
+The checks and the insert have no `await` between them.
+
 ## iGsuite
 
 `fetchOverview({ baseUrl, token, start, end })` reads a deal's affiliate figures live; nothing is
@@ -404,8 +444,8 @@ Every API response is `{ data, error }`.
 | `GET /api/deals` | 200 `data:` every deal, newest first, without `api_token`. No query parameters | 401 |
 | `GET /api/deals/:id` | 200 `data:` the deal with `api_token` (string or `null`) and `payment_method` (the method or `null`), sent with `Cache-Control: no-store` | 401; 404 `Deal not found` |
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
-| `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found`; 409 `This deal has invoices, so its client and brand cannot be changed.` or `Fix Fee cannot be lower than the amount already invoiced (<amount>).` (a `null` `fix_fee` counts as 0; lowering it to exactly the invoiced total is allowed) |
-| `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` |
+| `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found`; 409 `This deal has invoices, so its client and brand cannot be changed.`, `This deal has closed months, so its client and brand cannot be changed.` or `Fix Fee cannot be lower than the amount already invoiced (<amount>).` (a `null` `fix_fee` counts as 0; lowering it to exactly the invoiced total is allowed) |
+| `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` or `This deal has closed months and cannot be deleted.` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
 | `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
 | `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
@@ -413,6 +453,10 @@ Every API response is `{ data, error }`.
 | `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
 | `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
 | `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. A fix fee invoice's amount returns to the deal's balance | 401; 404 `Invoice not found` |
+| `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, streamer, brand, month, amount, currency, created_at }` | 401 |
+| `GET /api/month-closures/months` | 200 `data:` the closable months (`YYYY-MM`), newest first | 401 |
+| `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |
+| `POST /api/month-closures` `{ month, rows: [{ deal_id, profit, correction }] }` (`correction` optional) | 201 `data: { month, closed }`, with `closed` the number of deals. All or nothing | 401; 400 `Choose a month`, `Choose at least one streamer`, `Choose valid deals` or `Correction must be a number with up to 2 decimals`; 409 `<streamer> · <brand> is already closed for this month.`, `<streamer> · <brand>: <reason>` (unavailable), `Deal not found`, `Add a currency to <brand> first.` or `The profit of <streamer> · <brand> has changed. Check the months again.` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |
@@ -431,8 +475,8 @@ Every API response is `{ data, error }`.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found`, `Invoice not found` or `Manager not found`.
 - 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
-  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals, reports and
-  invoices, and may list the Aff Platforms. Through `/api/invoices` they can read Talents' own payment
+  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals, reports,
+  invoices and month closures, and may list the Aff Platforms. Through `/api/invoices` they can read Talents' own payment
   details, which every proforma for Talents shows; writing them stays admin only.
 - Only `GET /api/brands/:id` and `GET /api/deals/:id` return `api_token`. There is no `DELETE` route
   for brands.

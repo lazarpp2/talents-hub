@@ -44,6 +44,10 @@
   color: var(--text-muted);
 }
 
+.negative {
+  color: var(--red);
+}
+
 .button {
   background: none;
   border: 1px solid var(--border);

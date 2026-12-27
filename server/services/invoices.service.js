@@ -19,7 +19,7 @@ const BRAND_FIELDS = [
 ]
 
 // Money is added and compared in whole cents, so 0.1 + 0.2 is exactly 0.3.
-const toCents = value => Math.round(value * 100)
+export const toCents = value => Math.round(value * 100)
 
 const pickFields = (type, source) =>
   Object.fromEntries(PAYMENT_FIELDS[type].map(field => [field, source[field]]))

@@ -21,7 +21,7 @@ export default function InvoicingPage() {
       <h1 className={styles.title}>Invoicing</h1>
       <nav className={styles.tabs} aria-label="Invoicing">
         <NavLink to="/app/invoicing/fix-fees" className={tabClass}>Fix Fees</NavLink>
-        <SoonTab>Month Closure</SoonTab>
+        <NavLink to="/app/invoicing/month-closure" className={tabClass}>Month Closure</NavLink>
         <SoonTab>Streamer Fees</SoonTab>
         <NavLink to="/app/invoicing/invoices" className={tabClass}>Invoices</NavLink>
       </nav>

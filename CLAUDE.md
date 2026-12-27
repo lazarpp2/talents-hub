@@ -6,7 +6,7 @@ and CSS Modules in `client/`, built into `dist/` by `npm run build` and served o
 `/invite` is where an invited manager accepts their link and chooses a password, and `/app` is the
 signed-in area, with a placeholder dashboard, a Clients page with client profiles (details and payment
 details), a Brands page, a Deals page, a Reports page (affiliate figures per deal, read live from
-iGsuite), an Invoicing section (Fix Fees balances and the proforma invoices generated) and an
+iGsuite), an Invoicing section (Fix Fees balances, month closure and the proforma invoices generated) and an
 admin-only Configurations section (Managers, Aff Systems, where Aff Platforms are added, and Payment
 Details, the business's own crypto and bank details). The wider product is not defined yet.
 

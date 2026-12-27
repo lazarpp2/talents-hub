@@ -27,3 +27,10 @@ export function periodRange(value, today = new Date()) {
   }
   return { start: toDateString(start), end: toDateString(end) }
 }
+
+// '2026-11' → 'November 2026'. Built from local parts: new Date('2026-11') is UTC and can give the
+// month before.
+export function formatMonth(month) {
+  const [year, monthNumber] = month.split('-').map(Number)
+  return new Date(year, monthNumber - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+}

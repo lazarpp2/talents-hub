@@ -171,7 +171,23 @@ export function getDb() {
         currency        TEXT NOT NULL,
         created_at      TEXT DEFAULT (datetime('now'))
       );
-      CREATE INDEX IF NOT EXISTS idx_invoices_deal ON invoices(deal_id)
+      CREATE INDEX IF NOT EXISTS idx_invoices_deal ON invoices(deal_id);
+
+      -- A deal's closed month. Names and figures are copied here, so later edits never change a
+      -- closed month. The unique index is what makes a double close impossible.
+      CREATE TABLE IF NOT EXISTS month_closures (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        deal_id    INTEGER NOT NULL REFERENCES deals(id),
+        month      TEXT NOT NULL,
+        streamer   TEXT NOT NULL,
+        brand      TEXT NOT NULL,
+        currency   TEXT NOT NULL,
+        profit     REAL NOT NULL,
+        correction REAL NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_month_closures_deal_month
+        ON month_closures(deal_id, month)
     `)
     addUserColumns(db)
     addDealColumns(db)

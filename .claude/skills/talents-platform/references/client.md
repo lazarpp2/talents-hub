@@ -20,6 +20,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
 | `/app/invoicing` | `InvoicingPage.jsx` | Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
 | `/app/invoicing/fix-fees` | `FixFeesPage.jsx` | Deals with a fix fee and the balance not yet invoiced |
+| `/app/invoicing/month-closure` | `MonthClosurePage.jsx` | Closed months, "For Invoice" rows and the "Month Closure" pop-up |
 | `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
@@ -82,7 +83,9 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 `ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
 `ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
-`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog` and `ConfirmDeleteDialog` are native `<dialog>`s opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not close them, which in the form
+`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
+opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not
+close them, which in the form
 would lose what was typed.
 
 - **StrictMode:** never call `close()` in the effect cleanup. The effect runs twice in development,
@@ -182,8 +185,7 @@ all. "No deals match these filters." shows only when nothing is left to list.
 
 `InvoicingPage` has the title, a tab bar (`<nav aria-label="Invoicing">`) and an `<Outlet />` for the
 nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees" and
-"Invoices". Month Closure and Streamer Fees are not built: they are `aria-disabled` text marked
-"Soon", not links.
+"Invoices". Streamer Fees is not built: it is `aria-disabled` text marked "Soon", not a link.
 
 `FixFeesPage` loads `GET /api/invoices/fix-fees` and `InvoicesPage` loads `GET /api/invoices`, each on
 mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
@@ -197,8 +199,12 @@ time that tab is opened.
 |---|---|
 | `components/FixFeesTable.jsx` | `{ rows, onGenerate }`: streamer, creation date, brand, fix fee, balance and "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Fully invoiced") when the balance is 0 |
 | `components/GenerateInvoiceDialog.jsx` | `{ fixFee, onClose, onSaved, onCreated }`: see below. Mounted only while open, keyed by `deal_id` |
+| `components/ClosedMonthsTable.jsx` | `{ months }`: month, total profit, corrections and remaining profit, one row per month and currency, negatives in red |
+| `components/ForInvoiceTable.jsx` | `{ rows }`: streamer, brand, closed month and amount, negatives in red |
+| `components/MonthClosureDialog.jsx` | `{ onClose, onSaved }`: see below. Mounted only while open |
 | `components/InvoicesTable.jsx` | `{ invoices, onDelete }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab) and a "Sent" button, disabled for now ("Coming soon"), and a "Delete" button that calls `onDelete(invoice)` |
 | `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026` |
+| `lib/periods.js` | `formatMonth(month)`: `2026-11` as `November 2026` |
 
 `GenerateInvoiceDialog` generates a proforma invoice for one fix fee row. If the row's
 `missing_brand_fields` is not empty it only says what to add to the brand, with a link to Brands.
@@ -216,6 +222,26 @@ Otherwise it has three steps in one form:
 `onSaved()` is called after every successful `POST`, even if the dialog was cancelled meanwhile;
 `onCreated()` only while it is still open. `FixFeesPage` reloads on the first and goes to
 `/app/invoicing/invoices` on the second.
+
+### Month Closure
+
+`MonthClosurePage` loads `GET /api/month-closures` (`{ months, for_invoice }`) on mount, with "Try
+again". Its header has the "Month Closure" button, also when nothing is closed yet; the dialog's
+`onSaved` is the page's load.
+
+`MonthClosureDialog` has two steps:
+
+1. "Choose period": loads `GET /api/month-closures/months`, then each month's figures (live from
+   iGsuite) two at a time. A month with `open` shows as a button as soon as it answers, and choosing
+   it goes to step 2. When all have answered it lists failed months and deals with an `error`, with
+   "Check again".
+2. "Close streamers": profit, an optional correction (empty means 0) and a "Close" checkbox per deal,
+   with totals per currency of the ticked rows. A deal without a currency cannot be ticked. "Close
+   month" sends only the ticked rows to `POST /api/month-closures`, with the profit as shown.
+   Closing cannot be undone.
+
+`onSaved()` is called after every successful `POST`, even if the dialog was cancelled meanwhile;
+`onClose()` only while it is still open.
 
 ### Proforma
 
