@@ -18,7 +18,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/brands` | `BrandsPage.jsx` | Brands table with filters |
 | `/app/brands/deals` | `DealsPage.jsx` | Deals table with edit and delete |
 | `/app/reports` | `ReportsPage.jsx` | Affiliate figures per deal for a chosen period |
-| `/app/invoicing` | `InvoicingPage.jsx` | Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
+| `/app/invoicing` | `InvoicingPage.jsx` | AFF Invoicing tabs, for admins and managers. Redirects to `fix-fees` |
 | `/app/invoicing/fix-fees` | `FixFeesPage.jsx` | Deals with a fix fee and the balance not yet invoiced |
 | `/app/invoicing/month-closure` | `MonthClosurePage.jsx` | Closed months, "For Invoice" rows and the "Month Closure" pop-up |
 | `/app/invoicing/invoices` | `InvoicesPage.jsx` | Generated proforma invoices |
@@ -181,9 +181,9 @@ all. "No deals match these filters." shows only when nothing is left to list.
 | `lib/reports.js` | `splitPerCasino(rows)`: one row per casino, with `status` `ok` and the casino's `metrics`; a row with `counted_in` gets `status` `counted` and `casino: null`; any other row whose `casinos` is `null` or empty stays as it is, with `casino: null`. `unassignedRows(items)`: one `ok` table row per unassigned item, with `key` `unassigned-<item key>`, the clients as "Streamer (username)" joined with ", " in `streamer`, and `brand: null` |
 | `lib/periods.js` | `PERIODS`, `periodRange(value, today)` and `toDateString(date)`, all in local time |
 
-## Invoicing section
+## AFF Invoicing section
 
-`InvoicingPage` has the title, a tab bar (`<nav aria-label="Invoicing">`) and an `<Outlet />` for the
+`InvoicingPage` has the title, a tab bar (`<nav aria-label="AFF Invoicing">`) and an `<Outlet />` for the
 nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees" and
 "Invoices". Streamer Fees is not built: it is `aria-disabled` text marked "Soon", not a link.
 

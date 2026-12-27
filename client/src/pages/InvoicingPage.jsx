@@ -18,8 +18,8 @@ function SoonTab({ children }) {
 export default function InvoicingPage() {
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>Invoicing</h1>
-      <nav className={styles.tabs} aria-label="Invoicing">
+      <h1 className={styles.title}>AFF Invoicing</h1>
+      <nav className={styles.tabs} aria-label="AFF Invoicing">
         <NavLink to="/app/invoicing/fix-fees" className={tabClass}>Fix Fees</NavLink>
         <NavLink to="/app/invoicing/month-closure" className={tabClass}>Month Closure</NavLink>
         <SoonTab>Streamer Fees</SoonTab>
