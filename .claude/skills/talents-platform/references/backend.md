@@ -285,10 +285,10 @@ unencrypted. Every such failure is an `IgsuiteError` with a fixed message that i
 user. The original error is never logged, rethrown or attached as `cause`, because it can contain the
 token. The caller must pass a `baseUrl` and a `token` that are both set: a deal's can be `null`.
 
-`getReport({ start, end })` in `reports.service.js` gives `{ start, end, rows }`, one row per deal,
-newest first: `{ deal_id, client_id, brand_id, username, streamer, brand, status, error, metrics, casinos }`,
-never `base_url` or `api_token`. Deals are fetched in parallel, and those with the same account (the
-`baseUrl` origin and the token) share one call within a request. Nothing is kept between requests.
+`getReport({ start, end })` in `reports.service.js` gives `{ start, end, rows, unassigned }`. `rows` has one row per deal,
+newest first: `{ deal_id, client_id, brand_id, username, streamer, brand, status, error, metrics, casinos, counted_in }`.
+Nothing in the response holds a `base_url` or `api_token`. Deals are fetched in parallel, and those with the same account (the
+`baseUrl` origin and the token, ignoring a leading `Bearer ` and surrounding spaces) share one call within a request. Nothing is kept between requests.
 
 | `status` | When | `error` | `metrics` |
 |---|---|---|---|
@@ -309,10 +309,23 @@ that applies is used:
 `casinos` is the per-casino breakdown: one `{ name, metrics }` per iGsuite brand (grouped trimmed, any
 case, in iGsuite's order), with `name` `null` when iGsuite gives none. It is `null` for a
 `not_connected` row, a failed call, and a deal on a shared account with no row of its own brand, and
-`[]` when iGsuite sends no rows. When other deals use the account, only the deal's own brand is
-listed, so no figure is credited twice. An `error` row can still have `casinos` (rule 4 on an unshared
+`[]` when iGsuite sends no rows. An `error` row can still have `casinos` (rule 4 on an unshared
 account). Their sum can exceed the row's `metrics`, because the split lists all of an unshared
 account's brands.
+
+On an account used by more than one deal, each casino is listed at most once, so no figure is
+credited twice (`metrics` is unchanged, so two deals with one brand still both show it there):
+
+- A casino goes to the deal with the lowest id whose brand matches it (trimmed, any case).
+- Any other deal of that brand has `casinos: []` and `counted_in: { deal_id, username, streamer }`,
+  naming that deal. `counted_in` is `null` on every other row.
+- A casino matching no deal's brand is in `unassigned`, as
+  `{ key, clients: [{ client_id, username, streamer }], casino, metrics }`. `key` is the account's
+  lowest deal id, a dash and the casino's index in that account's `unassigned` items. `clients` holds
+  each client with a deal on the account once. `casino` is the trimmed name or `null`, and casinos
+  are grouped and added up as in `casinos`.
+
+`unassigned` is `[]` when there is nothing to list, including for failed calls and unshared accounts.
 
 An `IgsuiteError` gives its own message. Any other error gives `Could not load the figures.`, and
 only the deal id and the error's name are logged.
@@ -347,7 +360,7 @@ Every API response is `{ data, error }`.
 | `POST /api/deals` deal fields | 201 `data:` the new deal, without `api_token` | 401; 400 with the message for the first invalid field |
 | `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found` |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found` |
-| `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
+| `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
 | `GET /api/managers` | 200 `data:` every manager, newest first. The admin is not listed | 401; 403 |
 | `POST /api/managers` `{ name, email }` | 201 `data: { manager, invite_token }` | 401; 403; 400 with the message for the first invalid field; 409 `This email already has an account` (any user, ignoring case) |
 | `POST /api/managers/:id/invite` | 200 `data: { manager, invite_token }`. The previous token stops working | 401; 403; 404 `Manager not found`; 409 `This manager has already set a password` |

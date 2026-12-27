@@ -63,6 +63,7 @@ const realFetch = globalThis.fetch
 let server
 let origin
 let client
+let otherClient
 const brandIds = new Map()
 const cookies = {}
 
@@ -91,6 +92,9 @@ before(async () => {
     cookies[role] = `token=${token}`
   }
   client = createClient(validateClient(CLIENT).value)
+  otherClient = createClient(
+    validateClient({ ...CLIENT, username: 'shroud', streamer: 'Mike' }).value,
+  )
   await new Promise((resolve, reject) => {
     server = app.listen(0, '127.0.0.1', error => (error ? reject(error) : resolve()))
   })
@@ -126,9 +130,14 @@ function brandId(brand) {
   return brandIds.get(brand)
 }
 
-function addDeal({ brand = 'Acme', base_url = BASE_URL, api_token = TOKEN } = {}) {
+function addDeal({
+  brand = 'Acme',
+  base_url = BASE_URL,
+  api_token = TOKEN,
+  client_id = client.id,
+} = {}) {
   const { value } = validateDeal({
-    client_id: client.id,
+    client_id,
     brand_id: brandId(brand),
     payment_recipient: 'talents',
     base_url,
@@ -145,13 +154,17 @@ async function report(query = PERIOD, role = 'admin') {
   return { status: res.status, headers: res.headers, text, body: JSON.parse(text) }
 }
 
-// The rows of a successful report, by deal id.
-async function rows() {
+async function reportData() {
   const res = await report()
   assert.equal(res.status, 200)
   assert.equal(res.body.error, null)
-  return new Map(res.body.data.rows.map(row => [row.deal_id, row]))
+  return res.body.data
 }
+
+const byDealId = data => new Map(data.rows.map(row => [row.deal_id, row]))
+
+// The rows of a successful report, by deal id.
+const rows = async () => byDealId(await reportData())
 
 function assertOk(row, metrics) {
   assert.deepEqual(
@@ -222,8 +235,10 @@ test('an ok row has every field and metric, and the dates are passed on', async 
           error: null,
           metrics: METRICS,
           casinos: [{ name: 'Acme', metrics: METRICS }],
+          counted_in: null,
         },
       ],
+      unassigned: [],
     },
     error: null,
   })
@@ -347,9 +362,108 @@ test('casinos: each deal on a shared account lists only its own brand', async ()
   accounts[TOKEN] = [igsRow('Acme'), igsRow('Globex', { clicks: 9 }), igsRow('Initech')]
   const acme = addDeal()
   const globex = addDeal({ brand: 'Globex' })
-  const byId = await rows()
+  const data = await reportData()
+  const byId = byDealId(data)
   assert.deepEqual(byId.get(acme).casinos, [{ name: 'Acme', metrics: METRICS }])
   assert.deepEqual(byId.get(globex).casinos, [{ name: 'Globex', metrics: GLOBEX }])
+  assert.equal(byId.get(acme).counted_in, null)
+  assert.equal(byId.get(globex).counted_in, null)
+  assert.deepEqual(
+    data.unassigned.map(item => item.casino),
+    ['Initech'],
+  )
+})
+
+const ownClient = { client_id: 0, username: CLIENT.username, streamer: CLIENT.streamer }
+
+test('casinos: unmatched casinos on a shared account are listed once in unassigned', async () => {
+  accounts[TOKEN] = [
+    igsRow('Acme'),
+    igsRow(' Initech ', { clicks: 3 }),
+    igsRow(null),
+    igsRow('INITECH', { clicks: 4 }),
+  ]
+  const oldest = addDeal()
+  addDeal({ brand: 'Globex' })
+  const { unassigned } = await reportData()
+  const clients = [{ ...ownClient, client_id: client.id }]
+  assert.deepEqual(unassigned, [
+    {
+      key: `${oldest}-0`,
+      clients,
+      casino: 'Initech',
+      metrics: {
+        clicks: 7,
+        nrc: 40,
+        ftd: 20,
+        ftd_deposits: 1001,
+        deposits: 1800,
+        withdrawals: 200,
+        ngr: 1400,
+        profit: 500,
+      },
+    },
+    { key: `${oldest}-1`, clients, casino: null, metrics: METRICS },
+  ])
+})
+
+test('casinos: two deals with one brand list it once, on the older deal', async () => {
+  accounts[TOKEN] = [igsRow('Acme')]
+  const older = addDeal()
+  const newer = addDeal({ client_id: otherClient.id })
+  const data = await reportData()
+  const byId = byDealId(data)
+  assert.deepEqual(byId.get(older).casinos, [{ name: 'Acme', metrics: METRICS }])
+  assert.equal(byId.get(older).counted_in, null)
+  assertOk(byId.get(newer), METRICS)
+  assert.deepEqual(byId.get(newer).casinos, [])
+  assert.deepEqual(byId.get(newer).counted_in, {
+    deal_id: older,
+    username: CLIENT.username,
+    streamer: CLIENT.streamer,
+  })
+  assert.deepEqual(data.unassigned, [])
+})
+
+test('casinos: unassigned names each client of the account once', async () => {
+  accounts[TOKEN] = [igsRow('Initech')]
+  addDeal()
+  addDeal({ brand: 'Globex' })
+  addDeal({ client_id: otherClient.id })
+  const [item] = (await reportData()).unassigned
+  assert.deepEqual(
+    item.clients.toSorted((a, b) => a.client_id - b.client_id),
+    [
+      { ...ownClient, client_id: client.id },
+      { client_id: otherClient.id, username: 'shroud', streamer: 'Mike' },
+    ],
+  )
+})
+
+test('casinos: a token saved with and without "Bearer " is one account', async () => {
+  accounts[TOKEN] = [igsRow('Acme'), igsRow('Initech')]
+  const older = addDeal({ api_token: `Bearer ${TOKEN}` })
+  const newer = addDeal()
+  const data = await reportData()
+  assert.equal(outside.length, 1)
+  assert.equal(byDealId(data).get(newer).counted_in.deal_id, older)
+  assert.deepEqual(
+    data.unassigned.map(item => item.casino),
+    ['Initech'],
+  )
+})
+
+test('casinos: unassigned is empty for an unshared account and a failed call', async () => {
+  accounts[TOKEN] = [igsRow('Acme'), igsRow('Initech')]
+  addDeal()
+  const failed = [addDeal({ api_token: 'wrong-token' }), addDeal({ api_token: 'wrong-token' })]
+  const data = await reportData()
+  assert.deepEqual(data.unassigned, [])
+  const byId = byDealId(data)
+  for (const id of failed) {
+    assert.equal(byId.get(id).casinos, null)
+    assert.equal(byId.get(id).counted_in, null)
+  }
 })
 
 test('casinos: null for a deal with no brand of its own on a shared account', async () => {
@@ -405,7 +519,9 @@ test('the response never contains a token or a Base URL', async () => {
   addDeal({ api_token: 'wrong-token' })
   addDeal({ brand: 'Umbrella' })
   addDeal({ api_token: '' })
-  const { text } = await report()
+  accounts[TOKEN] = [igsRow('Acme'), igsRow('Initech')]
+  const { text, body } = await report()
+  assert.equal(body.data.unassigned.length, 1)
   for (const secret of [TOKEN, 'wrong-token', 'igs.example.com', 'api_token', 'base_url']) {
     assert.ok(!text.includes(secret), secret)
   }

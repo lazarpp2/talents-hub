@@ -162,12 +162,16 @@ deals, the page links to the Clients page.
 `filters`), not persisted, and it causes no request. When on, each filtered deal shows one row per
 casino (iGsuite brand) from the row's `casinos`, with its name in a "Casino" column; a deal without
 casinos keeps its single row. A deal whose row is an error without the split can show figures with it.
+A deal with `counted_in` keeps one row, which says whose row holds its figures. After the deal rows
+come the report's `unassigned` casinos (a shared account's casinos that match no deal's brand), once
+each. The Streamer filter keeps one if any of its `clients` matches, and the Brand filter hides them
+all. "No deals match these filters." shows only when nothing is left to list.
 
 | File | What it does |
 |---|---|
 | `components/ReportFilters.jsx` | `{ rows, period, range, filters, split, onPeriodChange, onRangeChange, onFiltersChange, onSplitChange }`: the period buttons, From and To (Custom only, native date inputs), Streamer, Brand, the "Split per casino" switch (never disabled), Clear filters (which keeps the period and the switch). Exports `EMPTY_FILTERS` |
-| `components/ReportsTable.jsx` | `{ rows, split }`, already filtered and split: streamer, brand, a Casino column when `split` (a dash when the name is `null`) and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why. A "Total" row adds up the `ok` rows when there are at least two |
-| `lib/reports.js` | `splitPerCasino(rows)`: one row per casino, with `status` `ok` and the casino's `metrics`; a row whose `casinos` is `null` or empty stays as it is, with `casino: null` |
+| `components/ReportsTable.jsx` | `{ rows, split }`, already filtered and split: streamer, brand (a dash when `null`), a Casino column when `split` (a dash when the name is `null`) and the eight figures, rounded to 2 decimals, without a currency symbol. `null` shows as a dash, negatives in red. A `not_connected` or `error` row has one cell saying why, and a `counted` row one saying "Counted in the row of …". A row with its own `key` shows `streamer` as it is. A "Total" row adds up the `ok` rows when there are at least two |
+| `lib/reports.js` | `splitPerCasino(rows)`: one row per casino, with `status` `ok` and the casino's `metrics`; a row with `counted_in` gets `status` `counted` and `casino: null`; any other row whose `casinos` is `null` or empty stays as it is, with `casino: null`. `unassignedRows(items)`: one `ok` table row per unassigned item, with `key` `unassigned-<item key>`, the clients as "Streamer (username)" joined with ", " in `streamer`, and `brand: null` |
 | `lib/periods.js` | `PERIODS`, `periodRange(value, today)` and `toDateString(date)`, all in local time |
 
 ## Managers page

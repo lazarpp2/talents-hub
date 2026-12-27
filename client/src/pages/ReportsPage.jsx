@@ -4,7 +4,7 @@ import ReportFilters, { EMPTY_FILTERS } from '../components/ReportFilters.jsx'
 import ReportsTable from '../components/ReportsTable.jsx'
 import { request } from '../lib/api.js'
 import { periodRange } from '../lib/periods.js'
-import { splitPerCasino } from '../lib/reports.js'
+import { splitPerCasino, unassignedRows } from '../lib/reports.js'
 import styles from './ReportsPage.module.css'
 
 // A date field reports half-typed years (0002, 0020) while one is typed. Those must not load.
@@ -81,8 +81,14 @@ export default function ReportsPage() {
     const rows = report.rows.filter(row =>
       (!filters.client_id || String(row.client_id) === filters.client_id) &&
       (!filters.brand_id || String(row.brand_id) === filters.brand_id))
-    if (rows.length === 0) return <p className={styles.muted}>No deals match these filters.</p>
-    return <ReportsTable rows={split ? splitPerCasino(rows) : rows} split={split} />
+    // An unassigned casino belongs to no brand, so the Brand filter hides them all.
+    const unassigned = split && !filters.brand_id
+      ? report.unassigned.filter(item =>
+        !filters.client_id || item.clients.some(client => String(client.client_id) === filters.client_id))
+      : []
+    const listed = split ? [...splitPerCasino(rows), ...unassignedRows(unassigned)] : rows
+    if (listed.length === 0) return <p className={styles.muted}>No deals match these filters.</p>
+    return <ReportsTable rows={listed} split={split} />
   }
 
   return (

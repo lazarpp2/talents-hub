@@ -27,6 +27,14 @@ function total(rows, key) {
 }
 
 function Figures({ row }) {
+  if (row.status === 'counted') {
+    const { streamer, username } = row.counted_in
+    return (
+      <td className={`${styles.note} ${styles.muted}`} colSpan={METRICS.length}>
+        Counted in the row of {streamer} ({username}).
+      </td>
+    )
+  }
   if (row.status === 'not_connected') {
     return (
       <td className={`${styles.note} ${styles.muted}`} colSpan={METRICS.length}>
@@ -40,6 +48,11 @@ function Figures({ row }) {
   return METRICS.map(({ key }) => (
     <td key={key} className={styles.number}><Figure value={row.metrics[key]} /></td>
   ))
+}
+
+function Name({ value }) {
+  if (value === null) return <span className={styles.muted}>—</span>
+  return <span className={styles.truncate} title={value}>{value}</span>
 }
 
 export default function ReportsTable({ rows, split }) {
@@ -60,18 +73,13 @@ export default function ReportsTable({ rows, split }) {
         </thead>
         <tbody>
           {rows.map((row, index) => {
-            const streamer = `${row.streamer} (${row.username})`
+            // A row with its own key has no single deal, and its streamer text already names usernames.
+            const streamer = row.key ? row.streamer : `${row.streamer} (${row.username})`
             return (
-              <tr key={`${row.deal_id}-${index}`}>
-                <td><span className={styles.truncate} title={streamer}>{streamer}</span></td>
-                <td><span className={styles.truncate} title={row.brand}>{row.brand}</span></td>
-                {split && (
-                  <td>
-                    {row.casino === null
-                      ? <span className={styles.muted}>—</span>
-                      : <span className={styles.truncate} title={row.casino}>{row.casino}</span>}
-                  </td>
-                )}
+              <tr key={row.key ?? `${row.deal_id}-${index}`}>
+                <td><Name value={streamer} /></td>
+                <td><Name value={row.brand} /></td>
+                {split && <td><Name value={row.casino} /></td>}
                 <Figures row={row} />
               </tr>
             )
