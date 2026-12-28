@@ -1,9 +1,16 @@
 import { getDb } from '../db/database.js'
-import { DEAL_MODELS, CLIENT_TYPES, PAYMENT_TYPES } from '../../shared/clientOptions.js'
+import {
+  DEAL_MODELS,
+  CLIENT_TYPES,
+  PAYMENT_TYPES,
+  CLIENT_STATUSES,
+} from '../../shared/clientOptions.js'
 import { COUNTRY_CODES } from '../../shared/countries.js'
 import { isBlank, normalizeLink } from './links.js'
+import { optionalText } from './text.js'
 
 const MAX_TEXT_LENGTH = 100
+const MAX_REASON_LENGTH = 500
 
 const countries = new Set(COUNTRY_CODES)
 
@@ -24,6 +31,8 @@ export function toPublicClient(row) {
     payment_type: row.payment_type,
     main_geo: row.main_geo,
     other_geos: JSON.parse(row.other_geos),
+    status: row.status,
+    status_reason: row.status_reason || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -92,6 +101,18 @@ export function updateClient(id, value) {
   return info.changes ? getClient(id) : null
 }
 
+// Takes the value validateClientStatus returned. Returns null when no row has that id.
+export function updateClientStatus(id, value) {
+  const info = getDb()
+    .prepare(
+      `UPDATE clients SET
+         status = @status, status_reason = @status_reason, updated_at = datetime('now')
+       WHERE id = @id`,
+    )
+    .run({ ...value, id })
+  return info.changes ? getClient(id) : null
+}
+
 export function deleteClient(id) {
   return getDb().prepare('DELETE FROM clients WHERE id = ?').run(id).changes > 0
 }
@@ -153,4 +174,19 @@ export function validateClient(body) {
   value.other_geos = [...new Set(others)].filter(code => code !== value.main_geo)
 
   return { value }
+}
+
+export function validateClientStatus(body) {
+  const input = body ?? {}
+  const { status } = input
+  if (!CLIENT_STATUSES.some(option => option.value === status)) {
+    return { error: 'Choose Client, Stopped or Fraud' }
+  }
+  // A client in good standing has no reason, whatever was sent.
+  if (status === 'client') return { value: { status, status_reason: null } }
+
+  const reason = optionalText(input.reason, MAX_REASON_LENGTH)
+  if (reason === undefined) return { error: `Reason must be ${MAX_REASON_LENGTH} characters or fewer` }
+  if (reason === null) return { error: 'Reason is required' }
+  return { value: { status, status_reason: reason } }
 }

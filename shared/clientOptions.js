@@ -11,6 +11,11 @@ export const PAYMENT_TYPES = [
   { value: 'bank', label: 'Bank' },
   { value: 'crypto', label: 'Crypto' },
 ]
+export const CLIENT_STATUSES = [
+  { value: 'client', label: 'Client' },
+  { value: 'stopped', label: 'Stopped' },
+  { value: 'fraud', label: 'Fraud' },
+]
 export const BRAND_CURRENCIES = [
   { value: 'USD', label: 'USD' },
   { value: 'EUR', label: 'EUR' },

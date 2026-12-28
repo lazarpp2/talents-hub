@@ -6,6 +6,8 @@ import ClientDetailsPage from './pages/ClientDetailsPage.jsx'
 import ClientPaymentDetailsPage from './pages/ClientPaymentDetailsPage.jsx'
 import ClientProfilePage from './pages/ClientProfilePage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
+import ClientsSectionPage from './pages/ClientsSectionPage.jsx'
+import ClientStatusPage from './pages/ClientStatusPage.jsx'
 import AccumulatedRevenuePage from './pages/AccumulatedRevenuePage.jsx'
 import AffSystemsPage from './pages/AffSystemsPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
@@ -55,7 +57,11 @@ export default function App() {
           <Route path="/app/our-invoices/invoices/:id" element={<ProtectedRoute><OurInvoicePage /></ProtectedRoute>} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
-            <Route path="clients" element={<ClientsPage />} />
+            <Route path="clients" element={<ClientsSectionPage />}>
+              <Route index element={<ClientsPage />} />
+              <Route path="fraud" element={<ClientStatusPage key="fraud" status="fraud" title="Fraud" />} />
+              <Route path="stopped" element={<ClientStatusPage key="stopped" status="stopped" title="Stopped" />} />
+            </Route>
             <Route path="clients/:id" element={<ClientProfilePage />}>
               <Route index element={<Navigate to="details" replace />} />
               <Route path="details" element={<ClientDetailsPage />} />

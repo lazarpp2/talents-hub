@@ -103,7 +103,7 @@ test('a full POST returns the client, which GET then lists', async () => {
   assert.equal(res.body.error, null)
 
   const { id, created_at, updated_at, ...fields } = res.body.data
-  assert.deepEqual(fields, full)
+  assert.deepEqual(fields, { ...full, status: 'client', status_reason: null })
   assert.ok(id && created_at && updated_at)
 
   const list = await call('GET')
@@ -247,7 +247,7 @@ test('PUT replaces the fields, keeps id and created_at, and GET shows the change
   assert.equal(res.body.error, null)
 
   const { id, created_at, updated_at, ...fields } = res.body.data
-  assert.deepEqual(fields, replacement)
+  assert.deepEqual(fields, { ...replacement, status: 'client', status_reason: null })
   assert.equal(id, data.id)
   assert.equal(created_at, '2020-01-01 00:00:00')
   assert.notEqual(updated_at, '2020-01-01 00:00:00')

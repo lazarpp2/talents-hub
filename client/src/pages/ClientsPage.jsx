@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ClientFilters, { EMPTY_FILTERS } from '../components/ClientFilters.jsx'
 import ClientFormDialog from '../components/ClientFormDialog.jsx'
+import ClientStatusDialog from '../components/ClientStatusDialog.jsx'
 import ClientsTable from '../components/ClientsTable.jsx'
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import NewDealDialog from '../components/NewDealDialog.jsx'
@@ -27,6 +28,8 @@ export default function ClientsPage() {
   const addCount = useRef(0)
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  // The client whose status is being changed, or null.
+  const [editingStatus, setEditingStatus] = useState(null)
   // The client a deal is being created for, or null.
   const [dealClient, setDealClient] = useState(null)
   const navigate = useNavigate()
@@ -45,13 +48,16 @@ export default function ClientsPage() {
     load()
   }, [load])
 
-  // An edit or delete can remove the last client of the filtered country. Its option
+  // Stopped and Fraud clients are not listed here.
+  const active = clients?.filter(client => client.status === 'client')
+
+  // An edit, delete or status change can remove the last client of the filtered country. Its option
   // goes with it, so the select would show "All" while still filtering.
-  if (filters.country && clients && !clients.some(client => client.main_geo === filters.country)) {
+  if (filters.country && active && !active.some(client => client.main_geo === filters.country)) {
     setFilters({ ...filters, country: '' })
   }
 
-  const visible = clients?.filter(client => matches(client, filters))
+  const visible = active?.filter(client => matches(client, filters))
 
   // The new client goes first, as the server would list it, with no filter hiding it.
   function handleCreated(client, dialog) {
@@ -60,11 +66,16 @@ export default function ClientsPage() {
     setAdding(current => (current === dialog ? null : current))
   }
 
-  // All three close only their own dialog: a request can finish after that
+  // All of these close only their own dialog: a request can finish after that
   // dialog was cancelled and another one opened.
   function handleSaved(saved) {
     setClients(current => current.map(client => (client.id === saved.id ? saved : client)))
     setEditing(current => (current?.id === saved.id ? null : current))
+  }
+
+  function handleStatusSaved(saved) {
+    setClients(current => current.map(client => (client.id === saved.id ? saved : client)))
+    setEditingStatus(current => (current?.id === saved.id ? null : current))
   }
 
   function handleDeleted(id) {
@@ -82,16 +93,17 @@ export default function ClientsPage() {
       )
     }
     if (!clients) return <p className={styles.muted}>Loading clients…</p>
-    if (clients.length === 0) return <p className={styles.muted}>No clients yet.</p>
+    if (active.length === 0) return <p className={styles.muted}>No clients yet.</p>
     return (
       <>
-        <ClientFilters clients={clients} filters={filters} onChange={setFilters} />
+        <ClientFilters clients={active} filters={filters} onChange={setFilters} />
         {visible.length === 0
           ? <p className={styles.muted}>No clients match these filters.</p>
           : (
             <ClientsTable
               clients={visible}
               onNewDeal={setDealClient}
+              onEditStatus={setEditingStatus}
               onEdit={setEditing}
               onDelete={setDeleting}
             />
@@ -104,7 +116,7 @@ export default function ClientsPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <div className={styles.heading}>
-          <h1 className={styles.title}>Clients</h1>
+          <h2 className={styles.title}>Clients</h2>
           {visible && (
             <p className={styles.muted}>{visible.length} {visible.length === 1 ? 'client' : 'clients'}</p>
           )}
@@ -129,6 +141,14 @@ export default function ClientsPage() {
           client={editing}
           onClose={() => setEditing(null)}
           onSaved={handleSaved}
+        />
+      )}
+      {editingStatus && (
+        <ClientStatusDialog
+          key={editingStatus.id}
+          client={editingStatus}
+          onClose={() => setEditingStatus(null)}
+          onSaved={handleStatusSaved}
         />
       )}
       {dealClient && (

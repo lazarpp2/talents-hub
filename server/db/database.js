@@ -35,6 +35,16 @@ function addBrandColumns(database) {
   }
 }
 
+function addClientColumns(database) {
+  const existing = new Set(database.pragma('table_info(clients)').map(column => column.name))
+  if (!existing.has('status')) {
+    database.exec("ALTER TABLE clients ADD COLUMN status TEXT NOT NULL DEFAULT 'client'")
+  }
+  if (!existing.has('status_reason')) {
+    database.exec('ALTER TABLE clients ADD COLUMN status_reason TEXT')
+  }
+}
+
 function addInvoiceColumns(database) {
   const existing = new Set(database.pragma('table_info(invoices)').map(column => column.name))
   if (!existing.has('month_closure_id')) {
@@ -251,6 +261,7 @@ export function getDb() {
     addDealColumns(db)
     addBrandColumns(db)
     addInvoiceColumns(db)
+    addClientColumns(db)
   }
   return db
 }

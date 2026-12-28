@@ -1,0 +1,7 @@
+/* The table does not wrap its cells; a reason is shown in full. */
+.reason {
+  min-width: 240px;
+  max-width: 480px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

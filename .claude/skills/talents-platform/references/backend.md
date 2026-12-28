@@ -4,11 +4,11 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `deals`, `brands` and `invoices` columns.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `clients`, `deals`, `brands` and `invoices` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
-- `server/services/clients.service.js`: client queries, `toPublicClient`, `validateClient` and `findClientConflict`.
+- `server/services/clients.service.js`: client queries, `toPublicClient`, `validateClient`, `validateClientStatus`, `updateClientStatus` and `findClientConflict`.
 - `server/routes/clients.routes.js`: the `/api/clients` routes, all behind `requireAuth`.
 - `server/services/clientPaymentMethods.service.js`: client payment method queries, `toPublicPaymentMethod` and `validatePaymentMethod`.
 - `server/routes/clientPaymentMethods.routes.js`: the `/api/clients/:clientId/payment-methods` routes, all behind `requireAuth`.
@@ -37,6 +37,7 @@
 - `server/test/auth.test.js`: the auth routes. Tests run with `npm test`.
 - `server/test/middleware.test.js`: `requireAuth`.
 - `server/test/clients.test.js`: the clients routes and their validation.
+- `server/test/clientStatus.test.js`: the client status route, its validation and the `clients` column migration.
 - `server/test/brands.test.js`: the brands routes, their validation and the `brands` column migration.
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
@@ -104,7 +105,14 @@ An invite token is 32 random bytes in base64url and lasts 7 days. Only its SHA-2
 | `main_geo` | `TEXT NOT NULL` | A `COUNTRY_CODES` value |
 | `other_geos` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of codes; an array in the API. No duplicates, never `main_geo` |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | |
-| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by `PUT` |
+| `updated_at` | `TEXT DEFAULT (datetime('now'))` | Set by both `PUT` routes |
+| `status` | `TEXT NOT NULL DEFAULT 'client'` | A `CLIENT_STATUSES` value: `client`, `stopped` or `fraud` |
+| `status_reason` | `TEXT` | Up to 500 characters, trimmed. Required for `stopped` and `fraud`; `NULL` for `client` |
+
+`getDb()` adds `status` and `status_reason` with `ALTER TABLE`; they are not in the `CREATE TABLE`
+statement, so existing rows became `client`. Only `PUT /api/clients/:id/status` changes them: a new
+client gets the default, and `PUT /api/clients/:id` never changes the status or the reason.
+`GET /api/clients` still returns clients of every status.
 
 Uniqueness is checked by `findClientConflict` in the `POST` and `PUT` routes, not by an index, because
 older rows may contain duplicates. An older duplicate must be renamed the next time it is edited.
@@ -538,7 +546,8 @@ Every API response is `{ data, error }`.
 | `GET /api/clients` | 200 `data:` every client, newest first. No query parameters; the browser filters | 401 |
 | `GET /api/clients/:id` | 200 `data:` the client | 401; 404 `Client not found` |
 | `POST /api/clients` client fields | 201 `data:` the new client | 401; 400 with the message for the first invalid field; 409 `This username is already used by another client` or `This streamer is already used by another client` |
-| `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change | In this order: 401; 400 as for `POST`; 404 `Client not found`; 409 `This username is already used by another client` or `This streamer is already used by another client` |
+| `PUT /api/clients/:id` client fields | 200 `data:` the updated client. Replaces every field: an optional one left out is cleared. `id` and `created_at` never change, and neither do `status` and `status_reason` | In this order: 401; 400 as for `POST`; 404 `Client not found`; 409 `This username is already used by another client` or `This streamer is already used by another client` |
+| `PUT /api/clients/:id/status` `{ status, reason }` | 200 `data:` the updated client. `client` stores a `null` reason, whatever was sent. Admins and managers | In this order: 401; 400 `Choose Client, Stopped or Fraud`, `Reason must be 500 characters or fewer` (also a reason that is not a string) or `Reason is required`; 404 `Client not found` |
 | `DELETE /api/clients/:id` | 200 `data: { id }`, with `id` a number. Permanent: there is no soft delete or undo. Also deletes the client's payment methods | 401; 404 `Client not found`; 409 `This client has deals. Delete them first.` |
 | `GET /api/clients/:clientId/payment-methods` | 200 `data:` the client's payment methods, newest first, sent with `Cache-Control: no-store` | 401; 404 `Client not found` |
 | `POST /api/clients/:clientId/payment-methods` `{ type, ...fields }` | 201 `data:` the new method | 401; 404 `Client not found`; 400 `Choose Crypto or Bank`, or the message for the first invalid or missing field |

@@ -11,7 +11,10 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/set-password` | `SetPasswordPage.jsx` | First-login password. A signed-in user goes to `/app` |
 | `/invite` | `InvitePage.jsx` | Public. A manager accepts an invite link and chooses a password |
 | `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
-| `/app/clients` | `ClientsPage.jsx` | Clients table with filters |
+| `/app/clients` | `ClientsSectionPage.jsx` | Clients tabs |
+| `/app/clients` (index) | `ClientsPage.jsx` | Clients table with filters |
+| `/app/clients/fraud` | `ClientStatusPage.jsx` | Fraud clients with filters |
+| `/app/clients/stopped` | `ClientStatusPage.jsx` | Stopped clients with filters |
 | `/app/clients/:id` | `ClientProfilePage.jsx` | One client's profile with tabs. Redirects to `details` |
 | `/app/clients/:id/details` | `ClientDetailsPage.jsx` | The client's details, read-only, with "Edit" |
 | `/app/clients/:id/payment-details` | `ClientPaymentDetailsPage.jsx` | The client's crypto and bank options: add, edit and delete |
@@ -58,10 +61,20 @@ would otherwise be highlighted.
 (`<nav aria-label="Configurations">`: "Managers", "Aff Systems" and "Payment Details") and an `<Outlet />` for the
 nested page, whose heading is an `<h2>`.
 
+## Clients section
+
+`ClientsSectionPage` has the title, a tab bar (`<nav aria-label="Clients">`) and an `<Outlet />` for the
+nested page, whose heading is an `<h2>`. The tabs are "Clients" (`/app/clients`, with `end`),
+"Prospects", which is not built yet (`SoonTab`), "Fraud" (`/app/clients/fraud`) and "Stopped"
+(`/app/clients/stopped`). The client profile (`clients/:id`) is a sibling route outside this section
+and has no section tab bar; React Router ranks the static paths above `:id`.
+
 ## Clients page
 
 `ClientsPage` loads `GET /api/clients` once on mount and owns `clients` (`null` until loaded),
-`filters` and `error`. **Filtering is done in the browser:** filters combine with AND and are never
+`filters` and `error`. It shows only clients with status `client`: `clients` holds every status, and
+the list, count, filters and "No clients yet." use the active ones. A status change replaces the
+client in `clients`, so one set to Stopped or Fraud leaves the list without a reload. **Filtering is done in the browser:** filters combine with AND and are never
 sent to the server. Its header row has the title and visible count on the left, and
 "Add client" on the right once the clients have loaded. A created client is put first in `clients`
 and the filters are reset so it shows; the list is not loaded again. An edited client is replaced in
@@ -71,10 +84,11 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 | File | What it does |
 |---|---|
-| `components/ClientsTable.jsx` | `{ clients, onNewDeal, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. The username links to the client's profile. Each row has a "New Deal" button and edit and delete icon buttons |
+| `components/ClientsTable.jsx` | `{ clients, onNewDeal, onEditStatus, onEdit, onDelete }` as a `<table>` in its own horizontal scroll area. The username links to the client's profile. Each row has "New Deal" and "Status" buttons and edit and delete icon buttons |
 | `components/ClientFilters.jsx` | `{ clients, filters, onChange }`: Type, Country (main GEOs in use), Deal Model, Crypto (`crypto_brands`). Exports `EMPTY_FILTERS` |
 | `components/CountryFlag.jsx` | `{ code }`: the `flag-icons` flag and the code. No emoji flags, Windows does not draw them |
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
+| `components/ClientStatusDialog.jsx` | `{ client, onClose, onSaved }`: sets Client, Stopped or Fraud (`CLIENT_STATUSES`) with `PUT /api/clients/:id/status`, then `onSaved(saved)`. Stopped and Fraud need a reason (500 characters at most); choosing Client sends `null`, and says the saved reason will be deleted. Save is disabled for a client left as Client. Mounted only while open, keyed by client id |
 | `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, invoices, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
 | `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: three steps, "Deal Terms", "API Setup" and "Payments" (a required choice of `PAYMENT_RECIPIENTS`, with nothing preselected), in one form, then `POST /api/deals`. Choosing Streamer opens `PaymentMethodPickerDialog`; a method is then required ("Create deal" without one reopens the picker) and `payment_method_id` is sent, `null` for Talents. Loads `GET /api/brands` for the brand select; choosing a brand fills Base URL with the brand's, which stays editable, and choosing another brand replaces it; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/PaymentMethodPickerDialog.jsx` | `{ client, selected, onClose, onChoose }`: chooses one of the client's payment methods (`selected` is the current one or `null`) and adds Crypto or Bank ones through `PaymentMethodFormDialog`; a saved one is put first and selected. `onChoose(method)` gets the whole object on "Use this method". Mounted only while open |
@@ -86,7 +100,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 ### Dialogs
 
-`ClientFormDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
+`ClientFormDialog`, `ClientStatusDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
 `ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
 `PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `GenerateOurInvoiceDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
 opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not
@@ -100,6 +114,23 @@ would lose what was typed.
 - **Centering:** `index.css` resets every margin, so the dialog needs `margin: auto`.
 - **Links:** use `type="text"` with `inputMode="url"`. `type="url"` rejects links without `https://`,
   which the server accepts.
+
+## Fraud and Stopped pages
+
+`ClientStatusPage` (`{ status, title }`) is both pages, styled with `InvoicingTabPage.module.css`. Each
+route gives it its own `key`, so filters are not carried from one tab to the other. It loads
+`GET /api/clients` on mount and derives the clients of `status` from the list. The header has the title
+and the visible count. Search (trimmed, any case, part of the username or streamer) and Main GEO filter
+in the browser with AND. If no client of the status then has the filtered GEO, that filter is reset. An
+empty section says "No fraud clients." or "No stopped clients." and shows no filters; when the filters
+hide every row it says "No clients match these filters." "Edit" opens `ClientStatusDialog`; a saved
+client is replaced in the list, so one given another status leaves the page at once. There is no
+delete or "New Deal" here.
+
+| Component | Props and behaviour |
+|---|---|
+| `components/ClientStatusTable.jsx` | `{ clients, onEdit }`: "username (streamer)" linking to the profile, Main GEO, Channel, the reason in full and "Edit". Uses `ClientsTable.module.css`; its own module is only for the reason |
+| `components/ClientStatusFilters.jsx` | `{ clients, filters, onChange }`: Search, Main GEO (those in use), Clear filters. Uses `BrandFilters.module.css`. Exports `EMPTY_FILTERS` |
 
 ## Client profile
 

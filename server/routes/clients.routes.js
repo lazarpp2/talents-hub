@@ -5,8 +5,10 @@ import {
   getClient,
   createClient,
   updateClient,
+  updateClientStatus,
   deleteClient,
   validateClient,
+  validateClientStatus,
   findClientConflict,
 } from '../services/clients.service.js'
 import { clientHasDeals } from '../services/deals.service.js'
@@ -47,6 +49,14 @@ router.put('/:id', (req, res) => {
   const taken = findClientConflict(value, id)
   if (taken) return conflict(res, taken)
   return res.json({ data: updateClient(id, value), error: null })
+})
+
+router.put('/:id/status', (req, res) => {
+  const { value, error } = validateClientStatus(req.body)
+  if (error) return res.status(400).json({ data: null, error })
+  const client = updateClientStatus(Number(req.params.id), value)
+  if (!client) return notFound(res)
+  return res.json({ data: client, error: null })
 })
 
 router.delete('/:id', (req, res) => {
