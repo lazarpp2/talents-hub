@@ -11,6 +11,8 @@ export const PAYMENT_TYPES = [
   { value: 'bank', label: 'Bank' },
   { value: 'crypto', label: 'Crypto' },
 ]
+// The currency a payment requested from a client is in, by PAYMENT_TYPES value.
+export const CLIENT_FEE_CURRENCIES = { bank: 'EUR', crypto: 'USD' }
 export const CLIENT_STATUSES = [
   { value: 'client', label: 'Client' },
   { value: 'stopped', label: 'Stopped' },

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import GenerateOurInvoiceDialog from '../components/GenerateOurInvoiceDialog.jsx'
+import RequestPaymentDialog from '../components/RequestPaymentDialog.jsx'
 import RevenueTable from '../components/RevenueTable.jsx'
 import { request } from '../lib/api.js'
 import { formatMonth } from '../lib/periods.js'
@@ -14,6 +15,8 @@ export default function RevenuePage() {
   const [accumulating, setAccumulating] = useState(false)
   // Kept apart from `error`, which replaces the table.
   const [accumulateError, setAccumulateError] = useState('')
+  const [requesting, setRequesting] = useState(false)
+  const navigate = useNavigate()
 
   const load = useCallback(async () => {
     setError('')
@@ -81,6 +84,9 @@ export default function RevenuePage() {
             <p className={styles.muted}>{rows.length} {rows.length === 1 ? 'row' : 'rows'}</p>
           )}
         </div>
+        <button className={styles.primary} type="button" onClick={() => setRequesting(true)}>
+          Request Payment from Client
+        </button>
       </div>
       {accumulateError && <p className={styles.error} role="alert">{accumulateError}</p>}
       {renderContent()}
@@ -94,6 +100,12 @@ export default function RevenuePage() {
           body={{ source: generating.source, source_id: generating.source_id }}
           onClose={() => setGenerating(null)}
           onSaved={load}
+        />
+      )}
+      {requesting && (
+        <RequestPaymentDialog
+          onClose={() => setRequesting(false)}
+          onCreated={() => navigate('/app/our-invoices/invoices')}
         />
       )}
     </div>

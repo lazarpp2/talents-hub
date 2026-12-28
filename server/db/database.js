@@ -58,6 +58,15 @@ function addInvoiceColumns(database) {
   )
 }
 
+function addOurInvoiceColumns(database) {
+  const existing = new Set(database.pragma('table_info(our_invoices)').map(column => column.name))
+  if (!existing.has('client_id')) {
+    database.exec(
+      'ALTER TABLE our_invoices ADD COLUMN client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL',
+    )
+  }
+}
+
 export function getDb() {
   if (!db) {
     // Read here, not at module load, so tests can set DB_PATH first.
@@ -216,7 +225,8 @@ export function getDb() {
       -- brand's accumulated total. Everything it shows is copied here, like invoices. An invoice for
       -- one row has exactly one of invoice_id and month_closure_id, and the unique indexes make a
       -- double invoice impossible. An accumulated invoice has neither: its rows are in
-      -- accumulated_revenue.
+      -- accumulated_revenue. A client_fee invoice is billed to a client, has neither source id, and
+      -- stores '' in brand and the company columns, because their NOT NULL cannot be relaxed.
       CREATE TABLE IF NOT EXISTS our_invoices (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
         source           TEXT NOT NULL,
@@ -261,6 +271,7 @@ export function getDb() {
     addDealColumns(db)
     addBrandColumns(db)
     addInvoiceColumns(db)
+    addOurInvoiceColumns(db)
     addClientColumns(db)
   }
   return db

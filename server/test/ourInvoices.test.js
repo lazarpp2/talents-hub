@@ -1,8 +1,10 @@
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import jwt from 'jsonwebtoken'
 
 // Set before the app is imported, so nothing reads the real database or secrets.
@@ -671,4 +673,167 @@ test('an accumulated invoice keeps its values and items when the brand changes',
   assert.equal(after.brand, 'Acme')
   assert.equal(after.company_name, BRAND.company_name)
   assert.equal(after.items.length, 1)
+})
+
+const requestPayment = (overrides = {}, options) =>
+  call('POST', '/our-invoices/clients', {
+    body: { client_id: client.id, payment_type: 'bank', amount: 250.5, ...overrides },
+    ...options,
+  })
+
+const allOurInvoices = options => call('GET', '/our-invoices', options)
+
+async function assertPaymentRejected(overrides, status, error) {
+  const before = allRows()
+  const res = await requestPayment(overrides)
+  assert.equal(res.status, status, JSON.stringify(overrides))
+  assert.deepEqual(res.body, { data: null, error })
+  assert.deepEqual(allRows(), before)
+}
+
+test('listing and requesting a client payment need a cookie, and a manager may do both', async () => {
+  for (const res of [
+    await allOurInvoices({ cookie: null }),
+    await requestPayment({}, { cookie: null }),
+  ]) {
+    assert.equal(res.status, 401)
+    assert.equal(res.body.data, null)
+  }
+  assert.deepEqual(allRows(), [])
+
+  const created = await requestPayment({}, { cookie: managerCookie })
+  assert.equal(created.status, 201, created.body.error)
+  const list = await allOurInvoices({ cookie: managerCookie })
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.body, { data: [created.body.data], error: null })
+})
+
+test('the currency of a client invoice follows the payment type', async () => {
+  for (const [payment_type, currency, sent] of [['bank', 'EUR', 'USD'], ['crypto', 'USD', 'EUR']]) {
+    const monthBefore = new Date().toISOString().slice(0, 7)
+    const res = await requestPayment({ payment_type, currency: sent })
+    const monthAfter = new Date().toISOString().slice(0, 7)
+    assert.equal(res.status, 201, res.body.error)
+    const { data } = res.body
+    assert.equal(data.currency, currency)
+    assert.equal(data.payment_type, payment_type)
+    assert.equal(data.source, 'client_fee')
+    assert.equal(data.brand, null)
+    assert.equal(data.streamer, 'Tyler')
+    assert.equal(data.amount, 250.5)
+    assert.equal(data.invoice_id, null)
+    assert.equal(data.month_closure_id, null)
+    assert.ok([monthBefore, monthAfter].includes(data.month), data.month)
+    assert.equal('payment_details' in data, false)
+  }
+})
+
+test('a client invoice has no company fields or items, and shows the Talents details', async () => {
+  const { data } = (await requestPayment()).body
+  const res = await call('GET', `/our-invoices/${data.id}`)
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data.company_name, null)
+  assert.equal(res.body.data.company_address, null)
+  assert.equal(res.body.data.tax_id, null)
+  assert.deepEqual(res.body.data.payment_details, TALENTS_BANK)
+  assert.equal('items' in res.body.data, false)
+})
+
+test('a bad client payment request is rejected and stores nothing', async () => {
+  for (const client_id of [undefined, null, String(client.id), 1.5]) {
+    await assertPaymentRejected({ client_id }, 400, 'Choose a client')
+  }
+  await assertPaymentRejected({ client_id: 999999 }, 404, 'Client not found')
+  for (const payment_type of ['cash', undefined]) {
+    await assertPaymentRejected({ payment_type }, 400, 'Choose Crypto or Bank')
+  }
+  for (const amount of [0, -1, 1.234, '100', undefined]) {
+    await assertPaymentRejected({ amount }, 400, 'Amount must be more than 0, with up to 2 decimals')
+  }
+  saveBank({ ...TALENTS_BANK, iban: null })
+  await assertPaymentRejected({}, 400, 'The Talents payment details are not filled in')
+})
+
+test('the list has brand and client invoices together, newest first', async () => {
+  const first = (await generate('month_closure', closeMonth(newDeal()))).body.data
+  const second = (await requestPayment()).body.data
+  const third = (await generate('month_closure', closeMonth(newDeal()))).body.data
+  const res = await allOurInvoices()
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.data, [third, second, first])
+  for (const item of res.body.data) assert.equal('payment_details' in item, false)
+})
+
+test('a client invoice is not part of the revenue or the accumulated totals', async () => {
+  assert.equal((await requestPayment()).status, 201)
+  assert.deepEqual(await revenue(), [])
+  assert.deepEqual(await accumulated(), [])
+})
+
+test('a client with a client invoice can be deleted, and the invoice stays', async () => {
+  const other = createClient(
+    validateClient({ ...CLIENT, username: 'shroud', streamer: 'Shroud' }).value,
+  )
+  const { data } = (await requestPayment({ client_id: other.id })).body
+  assert.equal(allRows()[0].client_id, other.id)
+
+  assert.equal((await call('DELETE', `/clients/${other.id}`)).status, 200)
+  const [row, ...rest] = allRows()
+  assert.equal(rest.length, 0)
+  assert.equal(row.id, data.id)
+  assert.equal(row.client_id, null)
+  assert.equal(row.streamer, 'Shroud')
+})
+
+// getDb() keeps the one database it opened, so the old table is opened in a process of its own.
+test('an existing our_invoices table gains client_id and keeps its row', () => {
+  const dbPath = path.join(tmpDir, 'old.db')
+  const oldDb = new Database(dbPath)
+  // The tables the old one references are created only by getDb().
+  oldDb.pragma('foreign_keys = OFF')
+  oldDb.exec(`
+    CREATE TABLE our_invoices (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      source           TEXT NOT NULL,
+      invoice_id       INTEGER REFERENCES invoices(id),
+      month_closure_id INTEGER REFERENCES month_closures(id),
+      month            TEXT NOT NULL,
+      streamer         TEXT NOT NULL,
+      brand            TEXT NOT NULL,
+      company_name     TEXT NOT NULL,
+      company_address  TEXT NOT NULL,
+      tax_id           TEXT NOT NULL,
+      payment_type     TEXT NOT NULL,
+      payment_details  TEXT NOT NULL,
+      amount           REAL NOT NULL,
+      currency         TEXT NOT NULL,
+      created_at       TEXT DEFAULT (datetime('now'))
+    );
+    INSERT INTO our_invoices (
+      source, month, streamer, brand, company_name, company_address, tax_id, payment_type,
+      payment_details, amount, currency
+    ) VALUES (
+      'accumulated', '2026-01', 'Tyler', 'Acme', 'Acme Ltd', '1 Main Street', 'MT1', 'bank',
+      '{}', 10, 'EUR'
+    )
+  `)
+  const original = oldDb.prepare('SELECT * FROM our_invoices').get()
+  oldDb.close()
+
+  const script = `
+    const { getDb } = await import(${JSON.stringify(new URL('../db/database.js', import.meta.url))})
+    getDb()
+  `
+  for (const open of [1, 2]) {
+    execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, DB_PATH: dbPath },
+    })
+    const migrated = new Database(dbPath)
+    assert.deepEqual(
+      migrated.prepare('SELECT * FROM our_invoices').all(),
+      [{ ...original, client_id: null }],
+      `open ${open}`,
+    )
+    migrated.close()
+  }
 })

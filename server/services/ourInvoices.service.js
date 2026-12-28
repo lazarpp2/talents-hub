@@ -1,5 +1,7 @@
 import { getDb } from '../db/database.js'
-import { PAYMENT_TYPES } from '../../shared/clientOptions.js'
+import { CLIENT_FEE_CURRENCIES, PAYMENT_TYPES } from '../../shared/clientOptions.js'
+import { getClient } from './clients.service.js'
+import { isAmount } from './deals.service.js'
 import {
   listTalentsPaymentMethods,
   missingBrandFields,
@@ -80,7 +82,7 @@ export function toPublicOurInvoice(row) {
     month_closure_id: row.month_closure_id,
     month: row.month,
     streamer: row.streamer,
-    brand: row.brand,
+    brand: row.brand || null,
     payment_type: row.payment_type,
     amount: row.amount,
     currency: row.currency,
@@ -133,14 +135,22 @@ const listItems = ourInvoiceId =>
     )
     .all(ourInvoiceId)
 
+// Every invoice of ours, to brands and to clients, newest first.
+export function listOurInvoices() {
+  return getDb()
+    .prepare('SELECT * FROM our_invoices ORDER BY id DESC')
+    .all()
+    .map(toPublicOurInvoice)
+}
+
 export function getOurInvoice(id) {
   const row = getRow(id)
   if (!row) return null
   return {
     ...toPublicOurInvoice(row),
-    company_name: row.company_name,
-    company_address: row.company_address,
-    tax_id: row.tax_id,
+    company_name: row.company_name || null,
+    company_address: row.company_address || null,
+    tax_id: row.tax_id || null,
     payment_details: JSON.parse(row.payment_details),
     ...(row.source === 'accumulated' && { items: listItems(row.id) }),
   }
@@ -178,6 +188,10 @@ function checkInvoiceDetails(brandFields, payment_type) {
   if (missing.length) {
     return { error: `Add these to the brand first: ${missing.join(', ')}`, status: 400 }
   }
+  return checkTalentsMethod(payment_type)
+}
+
+function checkTalentsMethod(payment_type) {
   if (!PAYMENT_TYPES.some(option => option.value === payment_type)) {
     return { error: 'Choose Crypto or Bank', status: 400 }
   }
@@ -203,6 +217,7 @@ export function validateOurInvoice(body) {
       invoice_id: null,
       month_closure_id: null,
       [column]: row.source_id,
+      client_id: null,
       month: row.month,
       streamer: row.streamer,
       brand: row.brand,
@@ -223,11 +238,12 @@ export function createOurInvoice(value) {
   const info = getDb()
     .prepare(
       `INSERT INTO our_invoices (
-         source, invoice_id, month_closure_id, month, streamer, brand, company_name,
+         source, invoice_id, month_closure_id, client_id, month, streamer, brand, company_name,
          company_address, tax_id, payment_type, payment_details, amount, currency
        ) VALUES (
-         @source, @invoice_id, @month_closure_id, @month, @streamer, @brand, @company_name,
-         @company_address, @tax_id, @payment_type, @payment_details, @amount, @currency
+         @source, @invoice_id, @month_closure_id, @client_id, @month, @streamer, @brand,
+         @company_name, @company_address, @tax_id, @payment_type, @payment_details, @amount,
+         @currency
        )`,
     )
     .run(value)
@@ -342,6 +358,7 @@ export function validateAccumulatedInvoice(body) {
       source: 'accumulated',
       invoice_id: null,
       month_closure_id: null,
+      client_id: null,
       month: rows.at(-1).month,
       streamer: [...new Set(rows.map(row => row.streamer))].join(', '),
       brand: brand.brand,
@@ -368,6 +385,40 @@ export function createAccumulatedInvoice(value, brandId) {
     ).run(invoice.id, brandId, value.currency)
     return invoice
   })()
+}
+
+// A payment requested from a client. Stops at the first problem. A client of any status is accepted,
+// as they can still owe money. The currency follows the payment type, never the body.
+export function validateClientInvoice(body) {
+  const { client_id, payment_type, amount } = body ?? {}
+
+  if (!Number.isSafeInteger(client_id)) return { error: 'Choose a client', status: 400 }
+  const client = getClient(client_id)
+  if (!client) return { error: 'Client not found', status: 404 }
+  const details = checkTalentsMethod(payment_type)
+  if (details.error) return details
+  if (!isAmount(amount) || amount === 0) {
+    return { error: 'Amount must be more than 0, with up to 2 decimals', status: 400 }
+  }
+
+  return {
+    value: {
+      source: 'client_fee',
+      invoice_id: null,
+      month_closure_id: null,
+      client_id,
+      // UTC, like created_at.
+      month: new Date().toISOString().slice(0, 7),
+      streamer: client.streamer,
+      brand: '',
+      company_name: '',
+      company_address: '',
+      tax_id: '',
+      ...details,
+      amount,
+      currency: CLIENT_FEE_CURRENCIES[payment_type],
+    },
+  }
 }
 
 export function invoiceHasOurInvoice(invoiceId) {

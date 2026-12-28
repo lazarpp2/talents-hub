@@ -23,6 +23,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import ManagersPage from './pages/ManagersPage.jsx'
 import MonthClosurePage from './pages/MonthClosurePage.jsx'
 import OurInvoicePage from './pages/OurInvoicePage.jsx'
+import OurInvoicesListPage from './pages/OurInvoicesListPage.jsx'
 import OurInvoicesPage from './pages/OurInvoicesPage.jsx'
 import PaymentDetailsPage from './pages/PaymentDetailsPage.jsx'
 import ProformaPage from './pages/ProformaPage.jsx'
@@ -81,6 +82,7 @@ export default function App() {
               <Route index element={<Navigate to="revenue" replace />} />
               <Route path="revenue" element={<RevenuePage />} />
               <Route path="accumulated" element={<AccumulatedRevenuePage />} />
+              <Route path="invoices" element={<OurInvoicesListPage />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

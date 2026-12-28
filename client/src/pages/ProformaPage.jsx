@@ -41,9 +41,9 @@ function ProformaDocument({ invoice, describe }) {
       <div className={styles.parties}>
         <section className={styles.party}>
           <h2 className={styles.label}>Bill to</h2>
-          <p className={styles.name}>{invoice.company_name}</p>
-          <p className={styles.address}>{invoice.company_address}</p>
-          <p>Tax ID: {invoice.tax_id}</p>
+          <p className={styles.name}>{invoice.company_name ?? invoice.streamer}</p>
+          {invoice.company_address !== null && <p className={styles.address}>{invoice.company_address}</p>}
+          {invoice.tax_id !== null && <p>Tax ID: {invoice.tax_id}</p>}
         </section>
 
         <section className={styles.party}>

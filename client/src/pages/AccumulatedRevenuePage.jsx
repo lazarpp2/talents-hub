@@ -69,7 +69,7 @@ export default function AccumulatedRevenuePage() {
       </div>
       {generated && (
         <p className={styles.muted} role="status">
-          Invoice for {generated} generated. Open it from its rows in <Link className={styles.link} to="/app/our-invoices/revenue">Revenue</Link>.
+          Invoice for {generated} generated. Open it in <Link className={styles.link} to="/app/our-invoices/invoices">Invoices</Link>.
         </p>
       )}
       {renderContent()}

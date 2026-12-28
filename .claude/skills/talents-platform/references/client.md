@@ -30,6 +30,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/our-invoices` | `OurInvoicesPage.jsx` | Our Invoices tabs, for admins and managers. Redirects to `revenue` |
 | `/app/our-invoices/revenue` | `RevenuePage.jsx` | Talents' 10% of each Fix Fee invoice and closed deal month |
 | `/app/our-invoices/accumulated` | `AccumulatedRevenuePage.jsx` | Accumulated rows, one total per brand and currency |
+| `/app/our-invoices/invoices` | `OurInvoicesListPage.jsx` | Talents' own generated invoices |
 | `/app/our-invoices/invoices/:id` | `OurInvoicePage.jsx` | One of Talents' own invoices, printable, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
@@ -102,7 +103,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 
 `ClientFormDialog`, `ClientStatusDialog`, `BrandFormDialog`, `NewDealDialog`, `DealDetailsDialog`,
 `ManagerFormDialog`, `InviteLinkDialog`, `InvitePasswordDialog`, `AffPlatformFormDialog`,
-`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `GenerateOurInvoiceDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
+`PaymentMethodFormDialog`, `PaymentMethodPickerDialog`, `GenerateInvoiceDialog`, `GenerateOurInvoiceDialog`, `RequestPaymentDialog`, `MonthClosureDialog` and `ConfirmDeleteDialog` are native `<dialog>`s
 opened with `showModal()`, with `onClose` on the element so Escape works. A click outside does not
 close them, which in the form
 would lose what was typed.
@@ -308,7 +309,10 @@ outdated request. An id that is not a number shows "Invoice not found" without a
 "← <backLabel>" and "Print / Save as PDF" (`window.print()`, disabled until loaded); there is no PDF
 library.
 
-The document shows the number and date of issue, "Bill to" (the brand's company), "Pay to" (the
+The document shows the number and date of issue, "Bill to" (the brand's company; for an Our Invoices
+invoice with source `client_fee`, the client in `streamer`, with no address or Tax ID, as
+`company_name`, `company_address` and `tax_id` are `null` and a `null` address or Tax ID is not
+rendered), "Pay to" (the
 streamer or "Talents", with the non-null payment fields in full; "Talents" whenever `receiver` is not
 `streamer`), one line per item of `invoice.items`, or one line from the invoice itself when it has
 no `items` (for AFF invoices "Fix Fee — …" for
@@ -325,14 +329,17 @@ printing any page.
 ## Our Invoices section
 
 `OurInvoicesPage` has the title, a tab bar (`<nav aria-label="Our Invoices">`) and an `<Outlet />`,
-styled like AFF Invoicing. The tabs are "Revenue", "Accumulated Revenue" and "Invoices"; Invoices is
-not built yet (a `SoonTab`).
+styled like AFF Invoicing. The tabs are "Revenue", "Accumulated Revenue" and "Invoices".
 
 `RevenuePage` loads `GET /api/our-invoices/revenue` on mount, with a count and "Try again". The rows
 are shown in the server's order. It owns `generating`, the row `GenerateOurInvoiceDialog` is open for
 (keyed by `source` and `source_id`), and reloads on `onSaved`, so the user stays on the page and the
 row shows its invoice number. When there are no rows, the page links to Fix Fees, Month Closure and
 Accumulated Revenue.
+
+The header's "Request Payment from Client" button is always shown, also while the revenue is loading,
+empty or failed. It opens `RequestPaymentDialog`; once the invoice is created the page goes to the
+Invoices tab.
 
 "Accumulate" posts `{ source, source_id }` to `/api/our-invoices/accumulate`, without a confirmation,
 and reloads; the row leaves Revenue and comes back with its invoice number once the brand's total is
@@ -343,18 +350,26 @@ disabled. A failure shows above the table, which stays.
 again". It opens the same dialog for a brand's total (type "Accumulated Revenue", keyed by `brand_id`
 and `currency`), posting `{ brand_id, currency, amount }`, the amount shown, to
 `/api/our-invoices/accumulated`, and reloads on `onSaved`. The brand then leaves the list, so a status
-line says to open the invoice from its rows in Revenue, until another dialog is opened.
+line says to open the invoice in Invoices (a link), until another dialog is opened.
+
+`OurInvoicesListPage` loads `GET /api/our-invoices` on mount, with a count and "Try again". It lists
+every invoice, newest first, as the server returns them, with no delete. When there are none, it
+links to Revenue and Accumulated Revenue.
 
 | File | What it does |
 |---|---|
 | `components/RevenueTable.jsx` | `{ rows, onGenerate, onAccumulate, accumulating }`: streamer, brand, month, type ("Fix Fee" or "Revenue"), amount (negative in red) and either "Generate Invoice +", which calls `onGenerate(row)` and is disabled ("Nothing to invoice") when the amount is 0 or less, preceded by "Accumulate", which calls `onAccumulate(row)` and is disabled ("Nothing to accumulate") then too (both are also disabled while `accumulating`), or the invoice number with an eye link to it. Rows are keyed by `source` and `source_id`, as `source_id` is unique only within a source |
+| `components/OurInvoicesTable.jsx` | `{ invoices }`: Brand / Client (`brand`, or `streamer` when it is `null`), Type ("Client" for `client_fee`, otherwise "Brand"), Payment Option, For Month, Revenue Type ("Fix Fee", "Client Fee", or "Revenue" for `month_closure` and `accumulated`) and the invoice number with an eye link to it |
 | `components/AccumulatedRevenueTable.jsx` | `{ rows, onGenerate }`: brand, amount and "Generate Invoice +", which calls `onGenerate(row)`. Rows are keyed by `brand_id` and `currency` |
+| `components/RequestPaymentDialog.jsx` | `{ onClose, onCreated }`: "Request Payment from Client". Loads `GET /api/clients` (sorted by username) and `GET /api/invoices/talents-payment-methods` together, with "Try again"; with no clients it links to the Clients page. The form has `ClientSelect`, a required type (Bank or Crypto, Talents' own details, nothing preselected; an incomplete one is disabled, with a link to Payment Details for an admin) and an amount, labelled EUR for Bank and USD for Crypto (`CLIENT_FEE_CURRENCIES`) and never converted. Posts `{ client_id, payment_type, amount }` to `/api/our-invoices/clients`. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open |
+| `components/ClientSelect.jsx` | `{ id, clients, value, onChange }`: choosing one client (`value` is the id or `null`) from a searchable list of radios, "username (streamer)", with the status after a stopped or fraud client. The choice shows above the search, even when the search hides it. The radios are not `required`, so the parent disables its submit button instead |
 
 ### Our Invoices: document and dialog
 
 `OurInvoicePage` renders `ProformaPage` with `apiPath` `/api/our-invoices`, `backTo`
-`/app/our-invoices/revenue`, `backLabel` "Revenue" and its own `describe`: "Agency fee, 10% of Fix
-Fee, November 2026" for `fix_fee`, "Agency fee, 10% of Revenue, November 2026" for `month_closure`.
+`/app/our-invoices/invoices`, `backLabel` "Invoices" and its own `describe`: "Agency fee, 10% of Fix
+Fee, November 2026" for `fix_fee`, "Client fee, November 2026" for `client_fee`, otherwise "Agency
+fee, 10% of Revenue, November 2026".
 Like the AFF proforma it is a top-level route in its own `ProtectedRoute`.
 
 `components/GenerateOurInvoiceDialog.jsx` (`{ item, subtitle, type, path, body, onClose, onSaved }`,
