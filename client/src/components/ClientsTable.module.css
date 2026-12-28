@@ -101,6 +101,12 @@
   cursor: pointer;
 }
 
+.withIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .link:focus-visible,
 .iconLink:focus-visible,
 .button:focus-visible,

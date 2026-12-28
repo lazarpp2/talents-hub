@@ -1,4 +1,4 @@
-import { FaDiscord, FaInstagram, FaPen, FaTelegram, FaTrash } from 'react-icons/fa6'
+import { FaCircleStop, FaDiscord, FaInstagram, FaPen, FaTelegram, FaTrash } from 'react-icons/fa6'
 import { Link } from 'react-router-dom'
 import { CLIENT_TYPES, DEAL_MODELS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import CountryFlag from './CountryFlag.jsx'
@@ -33,7 +33,7 @@ function Socials({ client }) {
   )
 }
 
-export default function ClientsTable({ clients, onNewDeal, onEditStatus, onEdit, onDelete }) {
+export default function ClientsTable({ clients, onNewDeal, onStop, onEdit, onDelete }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -84,12 +84,13 @@ export default function ClientsTable({ clients, onNewDeal, onEditStatus, onEdit,
                     New Deal
                   </button>
                   <button
-                    className={styles.button}
+                    className={`${styles.button} ${styles.withIcon}`}
                     type="button"
-                    onClick={() => onEditStatus(client)}
-                    aria-label={`Edit status of ${client.username}`}
+                    onClick={() => onStop(client)}
+                    aria-label={`Stop ${client.username}`}
                   >
-                    Status
+                    <FaCircleStop aria-hidden="true" />
+                    Stop
                   </button>
                   <button
                     className={styles.iconButton}

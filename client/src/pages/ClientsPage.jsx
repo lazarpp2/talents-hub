@@ -103,7 +103,7 @@ export default function ClientsPage() {
             <ClientsTable
               clients={visible}
               onNewDeal={setDealClient}
-              onEditStatus={setEditingStatus}
+              onStop={setEditingStatus}
               onEdit={setEditing}
               onDelete={setDeleting}
             />
