@@ -280,7 +280,7 @@ deleted.
 
 ## Schema: `invoices`
 
-A generated proforma, for a fix fee or a closed month. Streamer Fees invoices are to use the same table.
+A generated proforma, for a fix fee or a closed month.
 
 | Column | Definition | Notes |
 |---|---|---|

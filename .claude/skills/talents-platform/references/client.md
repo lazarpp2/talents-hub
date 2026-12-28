@@ -220,9 +220,8 @@ all. "No deals match these filters." shows only when nothing is left to list.
 ## AFF Invoicing section
 
 `InvoicingPage` has the title, a tab bar (`<nav aria-label="AFF Invoicing">`) and an `<Outlet />` for the
-nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure", "Streamer Fees",
-"For Invoices" and "Invoices". Streamer Fees is not built: it is a `components/SoonTab.jsx`, `aria-disabled`
-text marked "Soon", not a link.
+nested page, whose heading is an `<h2>`. The tabs are "Fix Fees", "Month Closure",
+"For Invoices" and "Invoices".
 
 `FixFeesPage` loads `GET /api/invoices/fix-fees` and `InvoicesPage` loads `GET /api/invoices`, each on
 mount, with a count and "Try again". The lists are shown newest first, as the server returns them.
