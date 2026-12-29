@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
 import { Link } from 'react-router-dom'
-import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
+import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, REVENUE_RECIPIENTS, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { paymentMethodSummary } from '../lib/paymentFields.js'
 import PaymentMethodPickerDialog from './PaymentMethodPickerDialog.jsx'
@@ -17,6 +17,7 @@ const EMPTY_FORM = {
   base_url: '',
   api_token: '',
   payment_recipient: '',
+  revenue_recipient: '',
 }
 
 const STEPS = ['Deal Terms', 'API Setup', 'Payments']
@@ -102,6 +103,7 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
           api_token: form.api_token,
           payment_recipient: form.payment_recipient,
           payment_method_id: form.payment_recipient === 'streamer' ? paymentMethod.id : null,
+          revenue_recipient: form.revenue_recipient,
         },
       })
       // The ref is empty once the dialog is cancelled, which must not move the user.
@@ -196,6 +198,22 @@ export default function NewDealDialog({ client, onClose, onCreated }) {
           />
           <span className={styles.counter}>{form.description.length}/255</span>
         </div>
+        <fieldset className={`${styles.recipients} ${styles.wide}`}>
+          <legend className={styles.label}>Who takes the revenue from the brand? *</legend>
+          {REVENUE_RECIPIENTS.map(option => (
+            <label key={option.value} className={styles.recipient}>
+              <input
+                type="radio"
+                name="revenue_recipient"
+                value={option.value}
+                checked={form.revenue_recipient === option.value}
+                onChange={() => set('revenue_recipient', option.value)}
+                required
+              />
+              {option.label}
+            </label>
+          ))}
+        </fieldset>
       </>
     )
   }

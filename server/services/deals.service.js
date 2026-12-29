@@ -1,5 +1,5 @@
 import { getDb } from '../db/database.js'
-import { PAYMENT_RECIPIENTS } from '../../shared/clientOptions.js'
+import { PAYMENT_RECIPIENTS, REVENUE_RECIPIENTS } from '../../shared/clientOptions.js'
 import { getPaymentMethod } from './clientPaymentMethods.service.js'
 import { isBlank, normalizeLink } from './links.js'
 import { optionalText } from './text.js'
@@ -28,6 +28,7 @@ export function toPublicDeal(row) {
     fix_fee: row.fix_fee,
     streams_committed: row.streams_committed,
     description: row.description,
+    revenue_recipient: row.revenue_recipient,
     base_url: row.base_url,
     payment_recipient: row.payment_recipient,
     payment_method_id: row.payment_method_id,
@@ -75,10 +76,10 @@ export function createDeal(value) {
     .prepare(
       `INSERT INTO deals (
          client_id, brand_id, cpa, rs_percent, fix_fee, streams_committed, description,
-         base_url, api_token, payment_recipient, payment_method_id
+         base_url, api_token, payment_recipient, payment_method_id, revenue_recipient
        ) VALUES (
          @client_id, @brand_id, @cpa, @rs_percent, @fix_fee, @streams_committed, @description,
-         @base_url, @api_token, @payment_recipient, @payment_method_id
+         @base_url, @api_token, @payment_recipient, @payment_method_id, @revenue_recipient
        )`,
     )
     .run(value)
@@ -93,7 +94,8 @@ export function updateDeal(id, value) {
          client_id = @client_id, brand_id = @brand_id, cpa = @cpa, rs_percent = @rs_percent,
          fix_fee = @fix_fee, streams_committed = @streams_committed, description = @description,
          base_url = @base_url, api_token = @api_token, payment_recipient = @payment_recipient,
-         payment_method_id = @payment_method_id, updated_at = datetime('now')
+         payment_method_id = @payment_method_id,
+         revenue_recipient = @revenue_recipient, updated_at = datetime('now')
        WHERE id = @id`,
     )
     .run({ ...value, id })
@@ -149,6 +151,11 @@ export function validateDeal(body) {
   if (value.description === undefined) {
     return { error: `KPI / Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer` }
   }
+
+  if (!REVENUE_RECIPIENTS.some(option => option.value === input.revenue_recipient)) {
+    return { error: 'Choose who takes the revenue' }
+  }
+  value.revenue_recipient = input.revenue_recipient
 
   value.base_url = null
   if (!isBlank(input.base_url)) {

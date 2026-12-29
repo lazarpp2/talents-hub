@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FaEye, FaEyeSlash } from 'react-icons/fa6'
-import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
+import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, REVENUE_RECIPIENTS, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { BANK_FIELDS, CRYPTO_FIELDS } from '../lib/paymentFields.js'
 import CountryFlag from './CountryFlag.jsx'
@@ -19,6 +19,7 @@ const FORM_KEYS = [
   'base_url',
   'api_token',
   'payment_recipient',
+  'revenue_recipient',
 ]
 
 // The saved deal as form values: the inputs need strings, not null.
@@ -153,6 +154,7 @@ export default function DealDetailsDialog({ deal, onClose, onSaved }) {
           api_token: form.api_token,
           payment_recipient: form.payment_recipient,
           payment_method_id: form.payment_recipient === 'streamer' ? paymentMethod.id : null,
+          revenue_recipient: form.revenue_recipient,
         },
       })
       onSaved(saved)
@@ -263,6 +265,25 @@ export default function DealDetailsDialog({ deal, onClose, onSaved }) {
             />
             <span className={styles.counter}>{form.description.length}/255</span>
           </div>
+          <fieldset className={`${styles.recipients} ${styles.wide}`}>
+            <legend className={styles.label}>Who takes the revenue from the brand? *</legend>
+            {REVENUE_RECIPIENTS.map(option => (
+              <label key={option.value} className={styles.recipient}>
+                <input
+                  type="radio"
+                  name="revenue_recipient"
+                  value={option.value}
+                  checked={form.revenue_recipient === option.value}
+                  onChange={() => set('revenue_recipient', option.value)}
+                  required
+                />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
+          <p className={`${styles.hint} ${styles.wide}`}>
+            A change applies to months closed from now on.
+          </p>
         </div>
       </section>
     )

@@ -31,7 +31,7 @@ export function getHighlights() {
     available_revenue: {
       clients: totalsByCurrency([
         ...listFixFees().map(row => ({ currency: row.currency, amount: row.fix_fee })),
-        ...listClosures().months.map(row => ({ currency: row.currency, amount: row.remaining })),
+        ...listClosures().for_invoice.map(row => ({ currency: row.currency, amount: row.amount })),
       ]),
       talents: totalsByCurrency([...listRevenue(), ...listAccumulated()]),
     },

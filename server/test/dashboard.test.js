@@ -130,20 +130,22 @@ const newDeal = (client, brand, overrides = {}) =>
       client_id: client.id,
       brand_id: brand.id,
       payment_recipient: 'streamer',
+      revenue_recipient: 'client',
       payment_method_id: createPaymentMethod(client.id, 'bank', BANK).id,
       fix_fee: 1000,
       ...overrides,
     }).value,
   )
 
-const closeMonth = (deal, { profit, correction }) =>
+const closeMonth = (deal, { profit, correction, revenue_recipient = 'client' }) =>
   Number(
     getDb()
       .prepare(
-        `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
-         VALUES (?, '2026-03', 'Tyler', 'Acme', 'EUR', ?, ?)`,
+        `INSERT INTO month_closures (
+           deal_id, month, streamer, brand, currency, profit, correction, revenue_recipient
+         ) VALUES (?, '2026-03', 'Tyler', 'Acme', 'EUR', ?, ?, ?)`,
       )
-      .run(deal.id, profit, correction).lastInsertRowid,
+      .run(deal.id, profit, correction, revenue_recipient).lastInsertRowid,
   )
 
 async function fixFeeInvoice(deal, amount) {
@@ -235,6 +237,16 @@ test('available revenue is totalled per currency and counts an accumulated row o
   })
   assert.equal(invoiced.status, 201, invoiced.body.error)
   assert.deepEqual((await highlights()).available_revenue, expected)
+})
+
+test('a month whose revenue Talents takes adds its full amount to talents only', async () => {
+  const deal = newDeal(newClient(), newBrand(), { fix_fee: null })
+  closeMonth(deal, { profit: 500, correction: -50.5, revenue_recipient: 'talents' })
+
+  assert.deepEqual((await highlights()).available_revenue, {
+    clients: [],
+    talents: [{ currency: 'EUR', amount: 449.5 }],
+  })
 })
 
 test('revenue of a brand without a currency is listed last', async () => {

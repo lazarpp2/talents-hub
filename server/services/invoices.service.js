@@ -236,6 +236,9 @@ export function validateClosureInvoice(body) {
   if (!Number.isSafeInteger(closureId)) return { error: 'Choose a closed month' }
   const closure = getDb().prepare('SELECT * FROM month_closures WHERE id = ?').get(closureId)
   if (!closure) return { error: 'Closed month not found' }
+  if (closure.revenue_recipient === 'talents') {
+    return { error: 'Talents takes the revenue of this closed month. Invoice it in Our Invoices.' }
+  }
   const cents = toCents(closure.profit) + toCents(closure.correction)
   if (cents <= 0) return { error: 'This closed month has no amount to invoice' }
   const deal = getDb().prepare(`${SELECT_DEALS} WHERE deals.id = ?`).get(closure.deal_id)

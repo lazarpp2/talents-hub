@@ -124,6 +124,7 @@ const newDeal = (overrides = {}) =>
       client_id: client.id,
       brand_id: brand.id,
       payment_recipient: 'streamer',
+      revenue_recipient: 'client',
       payment_method_id: bankMethod.id,
       fix_fee: 1000,
       ...overrides,
@@ -138,14 +139,18 @@ async function fixFeeInvoice(deal, amount) {
   return res.body.data
 }
 
-const closeMonth = (deal, { month = '2026-03', profit = 500, correction = 0 } = {}) =>
+const closeMonth = (
+  deal,
+  { month = '2026-03', profit = 500, correction = 0, revenue_recipient = 'client' } = {},
+) =>
   Number(
     getDb()
       .prepare(
-        `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
-         VALUES (?, ?, 'Tyler', 'Acme', 'EUR', ?, ?)`,
+        `INSERT INTO month_closures (
+           deal_id, month, streamer, brand, currency, profit, correction, revenue_recipient
+         ) VALUES (?, ?, 'Tyler', 'Acme', 'EUR', ?, ?, ?)`,
       )
-      .run(deal.id, month, profit, correction).lastInsertRowid,
+      .run(deal.id, month, profit, correction, revenue_recipient).lastInsertRowid,
   )
 
 const setCreatedAt = (invoice, createdAt) =>
@@ -215,6 +220,62 @@ test('a closed month gives 10% of profit plus correction, and its AFF invoice gi
     rows.map(row => [row.source, row.source_id, row.amount]).sort((a, b) => a[1] - b[1]),
     [['month_closure', invoiced, 40], ['month_closure', plain, 25]],
   )
+})
+
+test('a month whose revenue Talents takes is a row for its full amount', async () => {
+  const figures = { profit: 500, correction: -50.5 }
+  const full = closeMonth(newDeal(), { ...figures, revenue_recipient: 'talents' })
+  const share = closeMonth(newDeal(), figures)
+  const rows = await revenue()
+  assert.deepEqual(
+    rows.map(row => [row.source, row.source_id, row.amount]).sort((a, b) => a[1] - b[1]),
+    [['month_closure', full, 449.5], ['month_closure', share, 44.95]],
+  )
+
+  for (const [source_id, amount, recipient] of [[full, 449.5, 'talents'], [share, 44.95, 'client']]) {
+    const res = await generate('month_closure', source_id)
+    assert.equal(res.status, 201, res.body.error)
+    assert.equal(res.body.data.amount, amount)
+    assert.equal('revenue_recipient' in res.body.data, false)
+    const detail = (await call('GET', `/our-invoices/${res.body.data.id}`)).body.data
+    assert.equal(detail.amount, amount)
+    assert.equal(detail.revenue_recipient, recipient)
+  }
+  for (const item of (await call('GET', '/our-invoices')).body.data) {
+    assert.equal('revenue_recipient' in item, false)
+  }
+})
+
+test('a fix fee invoice and a client payment request have no revenue_recipient', async () => {
+  const invoice = await fixFeeInvoice(newDeal(), 100)
+  for (const res of [await generate('fix_fee', invoice.id), await requestPayment()]) {
+    assert.equal(res.status, 201, res.body.error)
+    const detail = (await call('GET', `/our-invoices/${res.body.data.id}`)).body.data
+    assert.equal(detail.revenue_recipient, null)
+  }
+})
+
+test('a month whose revenue Talents takes, with 0 or less, is listed but rejected', async () => {
+  const closures = [
+    closeMonth(newDeal(), { profit: 100, correction: -100, revenue_recipient: 'talents' }),
+    closeMonth(newDeal(), { profit: 100, correction: -150, revenue_recipient: 'talents' }),
+    closeMonth(newDeal(), { profit: -0, correction: -0, revenue_recipient: 'talents' }),
+  ]
+  const amounts = new Map((await revenue()).map(row => [row.source_id, row.amount]))
+  assert.deepEqual(closures.map(id => amounts.get(id)), [0, -50, 0])
+  for (const source_id of closures) {
+    await assertRejected(
+      { source: 'month_closure', source_id, payment_type: 'bank' },
+      400,
+      'This row has no amount to invoice',
+    )
+    await assertNotAccumulated(
+      'month_closure',
+      source_id,
+      400,
+      'This row has no amount to invoice',
+    )
+  }
 })
 
 test('10% is rounded to the cent', async () => {
@@ -604,17 +665,36 @@ test('an accumulated invoice lists its items in order, and one for a single row 
   assert.equal(data.month, '2026-04')
   assert.equal(data.streamer, 'Shroud, Tyler')
   const detail = (await call('GET', `/our-invoices/${data.id}`)).body.data
+  const item = (source, month, streamer, amount, revenue_recipient) =>
+    ({ source, month, streamer, amount, revenue_recipient })
   assert.deepEqual(detail.items, [
-    { source: 'month_closure', month: '2026-01', streamer: 'Shroud', amount: 0.2 },
-    { source: 'fix_fee', month: '2026-02', streamer: 'Tyler', amount: 10 },
-    { source: 'month_closure', month: '2026-04', streamer: 'Tyler', amount: 0.1 },
+    item('month_closure', '2026-01', 'Shroud', 0.2, 'client'),
+    item('fix_fee', '2026-02', 'Tyler', 10, null),
+    item('month_closure', '2026-04', 'Tyler', 0.1, 'client'),
   ])
+  assert.equal(detail.revenue_recipient, null)
   const cents = detail.items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0)
   assert.equal(cents, Math.round(detail.amount * 100))
 
   const single = (await generate('month_closure', closeMonth(newDeal()))).body.data
   const res = await call('GET', `/our-invoices/${single.id}`)
   assert.equal('items' in res.body.data, false)
+})
+
+test('a full amount and a 10% amount of one brand accumulate into one invoice', async () => {
+  const figures = { profit: 500, correction: -50.5 }
+  await accumulateClosure({ ...figures, month: '2026-01', revenue_recipient: 'talents' })
+  await accumulateClosure({ ...figures, month: '2026-02' })
+  assert.equal((await accumulated())[0].amount, 494.45)
+
+  const res = await invoiceTotal({ amount: 494.45 })
+  assert.equal(res.status, 201, res.body.error)
+  assert.equal(res.body.data.amount, 494.45)
+  const detail = (await call('GET', `/our-invoices/${res.body.data.id}`)).body.data
+  assert.deepEqual(
+    detail.items.map(item => [item.month, item.amount, item.revenue_recipient]),
+    [['2026-01', 449.5, 'talents'], ['2026-02', 44.95, 'client']],
+  )
 })
 
 test('rows of another currency or brand stay accumulated', async () => {

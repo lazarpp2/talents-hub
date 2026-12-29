@@ -140,6 +140,7 @@ function addDeal({
     client_id,
     brand_id: brandId(brand),
     payment_recipient: 'talents',
+    revenue_recipient: 'client',
     base_url,
     api_token,
   })

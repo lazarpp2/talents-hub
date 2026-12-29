@@ -153,8 +153,12 @@ export async function closeMonth({ month, rows }) {
   }
 
   const insert = getDb().prepare(
-    `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
-     VALUES (@deal_id, @month, @streamer, @brand, @currency, @profit, @correction)`,
+    `INSERT INTO month_closures (
+       deal_id, month, streamer, brand, currency, profit, correction, revenue_recipient
+     ) VALUES (
+       @deal_id, @month, @streamer, @brand, @currency, @profit, @correction,
+       (SELECT revenue_recipient FROM deals WHERE id = @deal_id)
+     )`,
   )
   getDb().transaction(() => inserts.forEach(values => insert.run(values)))()
 
@@ -162,6 +166,7 @@ export async function closeMonth({ month, rows }) {
 }
 
 // Added up in whole cents. A month has one item per currency: they cannot be added together.
+// months totals every closure, whoever takes the revenue; for_invoice has only the client's.
 export function listClosures() {
   const months = getDb()
     .prepare(
@@ -188,6 +193,7 @@ export function listClosures() {
        FROM month_closures
        JOIN deals ON deals.id = month_closures.deal_id
        JOIN brands ON brands.id = deals.brand_id
+       WHERE month_closures.revenue_recipient = 'client'
        ORDER BY month_closures.id DESC`,
     )
     .all()

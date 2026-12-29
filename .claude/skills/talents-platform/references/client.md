@@ -30,7 +30,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/invoicing/received` | `InvoiceStatusPage.jsx` | AFF invoices marked as received |
 | `/app/invoicing/invoices/:id` | `ProformaPage.jsx` | One printable proforma, without the sidebar |
 | `/app/our-invoices` | `OurInvoicesPage.jsx` | Our Invoices tabs, for admins and managers. Redirects to `revenue` |
-| `/app/our-invoices/revenue` | `RevenuePage.jsx` | Talents' 10% of each Fix Fee invoice and closed deal month |
+| `/app/our-invoices/revenue` | `RevenuePage.jsx` | Talents' 10% of each Fix Fee invoice and closed deal month, or the full amount of a month whose revenue Talents takes |
 | `/app/our-invoices/fix-fees` | `FixFeesPage.jsx` (`ours`) | Deals with a fix fee paid to Talents, with the balance and Talents' 10% |
 | `/app/our-invoices/accumulated` | `AccumulatedRevenuePage.jsx` | Accumulated rows, one total per brand and currency |
 | `/app/our-invoices/invoices` | `OurInvoicesListPage.jsx` | Talents' own invoices not yet sent, and the unsent proformas for Fix Fees paid to Talents |
@@ -115,7 +115,7 @@ goes to the Deals page (`/app/brands/deals`), where it is listed first.
 | `components/ClientFormDialog.jsx` | `{ client, onClose, onSaved }`: without `client` it adds (`POST /api/clients`), with one it edits it (`PUT /api/clients/:id`). Mounted only while open, keyed by id when editing |
 | `components/ClientStatusDialog.jsx` | `{ client, onClose, onSaved }`: a client with status `client` gets "Stop client", offering Stopped (preselected) and Fraud; a Stopped or Fraud client gets "Edit status" with all three (`CLIENT_STATUSES`). Saves with `PUT /api/clients/:id/status`, then `onSaved(saved)`. Stopped and Fraud need a reason (500 characters at most); choosing Client sends `null`, and says the saved reason will be deleted. Mounted only while open, keyed by client id |
 | `components/ConfirmDeleteDialog.jsx` | `{ title, path, children, onClose, onDeleted }`: used for clients, deals, invoices, managers and client payment details. `title` is the heading, `children` the text. Sends `DELETE` to `path`, then calls `onDeleted()` with no arguments. Cancel is focused first. Mounted only while open |
-| `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: three steps, "Deal Terms", "API Setup" and "Payments" (a required choice of `PAYMENT_RECIPIENTS`, with nothing preselected), in one form, then `POST /api/deals`. Choosing Streamer opens `PaymentMethodPickerDialog`; a method is then required ("Create deal" without one reopens the picker) and `payment_method_id` is sent, `null` for Talents. Loads `GET /api/brands` for the brand select; choosing a brand fills Base URL with the brand's, which stays editable, and choosing another brand replaces it; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
+| `components/NewDealDialog.jsx` | `{ client, onClose, onCreated }`: three steps, "Deal Terms" (ending with "Who takes the revenue from the brand?", a required choice of `REVENUE_RECIPIENTS` with nothing preselected, sent as `revenue_recipient`), "API Setup" and "Payments" (a required choice of `PAYMENT_RECIPIENTS`, with nothing preselected), in one form, then `POST /api/deals`. Choosing Streamer opens `PaymentMethodPickerDialog`; a method is then required ("Create deal" without one reopens the picker) and `payment_method_id` is sent, `null` for Talents. Loads `GET /api/brands` for the brand select; choosing a brand fills Base URL with the brand's, which stays editable, and choosing another brand replaces it; with no brands it links to the Brands page. `onCreated()` is not called if the dialog was cancelled meanwhile. Mounted only while open, keyed by client id |
 | `components/PaymentMethodPickerDialog.jsx` | `{ client, selected, onClose, onChoose }`: chooses one of the client's payment methods (`selected` is the current one or `null`) and adds Crypto or Bank ones through `PaymentMethodFormDialog`; a saved one is put first and selected. `onChoose(method)` gets the whole object on "Use this method". Mounted only while open |
 | `components/CountryMultiSelect.jsx` | `{ id, value, onChange, exclude }`: searchable checkbox list with chips. `value` is an array of codes, `exclude` one code to hide. Enter in the search does not submit |
 | `lib/countries.js` | `countryName(code)` and `COUNTRIES` (`{ code, name }`, sorted by name) |
@@ -210,7 +210,7 @@ empty, the page links to the Clients page. A saved deal is replaced in `deals` a
 | File | What it does |
 |---|---|
 | `components/DealsTable.jsx` | `{ deals, onView, onDelete }`: username, streamer, main GEO, brand, CPA, RS%, fix fee and committed streams. `null` shows as a dash, `0` as `0`; amounts have no currency symbol. The eye button calls `onView(deal)`, the trash button `onDelete(deal)` |
-| `components/DealDetailsDialog.jsx` | `{ deal, onClose, onSaved }`: edits the whole deal in one form, "Deal Terms", "API Setup" and "Payments", then `PUT /api/deals/:id` with every field and `onSaved(saved)`. Loads `GET /api/deals/:id`, `GET /api/clients` and `GET /api/brands`; the form is never built from the list item, which has no `api_token`, so saving would erase it. Streamer and main GEO are read-only and follow the Client select. Changing the client clears the payment method. Changing the brand fills in its Base URL and clears the API Token, with a hint; choosing the saved brand again restores both saved values. For Streamer it shows the method's type and fields, unmasked, with "Change" (`PaymentMethodPickerDialog`) and "Edit" (`PaymentMethodFormDialog`, which saves to the client's method at once, for every deal that uses it); a method is required. Keyed by deal id |
+| `components/DealDetailsDialog.jsx` | `{ deal, onClose, onSaved }`: edits the whole deal in one form, "Deal Terms", "API Setup" and "Payments", then `PUT /api/deals/:id` with every field and `onSaved(saved)`. "Deal Terms" ends with the required choice of `REVENUE_RECIPIENTS` (`revenue_recipient`) and the hint that a change applies to months closed from now on. Loads `GET /api/deals/:id`, `GET /api/clients` and `GET /api/brands`; the form is never built from the list item, which has no `api_token`, so saving would erase it. Streamer and main GEO are read-only and follow the Client select. Changing the client clears the payment method. Changing the brand fills in its Base URL and clears the API Token, with a hint; choosing the saved brand again restores both saved values. For Streamer it shows the method's type and fields, unmasked, with "Change" (`PaymentMethodPickerDialog`) and "Edit" (`PaymentMethodFormDialog`, which saves to the client's method at once, for every deal that uses it); a method is required. Keyed by deal id |
 | `lib/deals.js` | `formatNumber(value)` and `formatPercent(value)`, used by the deals table; `formatNumber` by the reports table too. Each returns `null` for `null` |
 | `components/ConfirmDeleteDialog.jsx` | Confirms `DELETE /api/deals/:id`. Keyed by deal id |
 
@@ -322,7 +322,8 @@ go to `/app/invoicing/invoices` on the second; with `ours`, `FixFeesPage` goes t
 yet; the dialog's `onSaved` is the page's load.
 
 `ForInvoicesPage` loads the same endpoint on mount and shows `for_invoice`, with a count and "Try
-again", using `InvoicingTabPage.module.css`. It owns `generating`, the row `GenerateInvoiceDialog` is
+again", using `InvoicingTabPage.module.css`. When there are no rows, it links to Month Closure and,
+for the months whose revenue Talents takes, to Our Invoices' Revenue tab. It owns `generating`, the row `GenerateInvoiceDialog` is
 open for.
 
 `MonthClosureDialog` has two steps:
@@ -430,8 +431,9 @@ number) and removes the row.
 
 `OurInvoicePage` renders `ProformaPage` with `apiPath` `/api/our-invoices`, `backTo`
 `/app/our-invoices/invoices`, `backLabel` "Invoices" and its own `describe`: "Agency fee, 10% of Fix
-Fee, November 2026" for `fix_fee`, "Client fee, November 2026" for `client_fee`, otherwise "Agency
-fee, 10% of Revenue, November 2026".
+Fee, November 2026" for `fix_fee`, "Client fee, November 2026" for `client_fee`, "Revenue,
+November 2026" for `month_closure` with `revenue_recipient` `'talents'`, otherwise "Agency fee, 10% of
+Revenue, November 2026".
 Like the AFF proforma it is a top-level route in its own `ProtectedRoute`.
 
 `components/GenerateOurInvoiceDialog.jsx` (`{ item, subtitle, type, path, body, onClose, onSaved }`,

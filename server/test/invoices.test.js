@@ -162,6 +162,7 @@ const newDeal = (overrides = {}) =>
       client_id: client.id,
       brand_id: brand.id,
       payment_recipient: 'talents',
+      revenue_recipient: 'client',
       fix_fee: 1000,
       ...overrides,
     }).value,
@@ -299,6 +300,7 @@ test("editing the deal's payment recipient leaves an issued invoice's section", 
       client_id: client.id,
       brand_id: brand.id,
       payment_recipient: 'streamer',
+      revenue_recipient: 'client',
       payment_method_id: bankMethod.id,
       fix_fee: 1000,
     }).value,
@@ -528,8 +530,11 @@ test('DELETE on an unknown, non-numeric or already deleted id returns 404', asyn
 const addClosure = (deal, overrides = {}) =>
   getDb()
     .prepare(
-      `INSERT INTO month_closures (deal_id, month, streamer, brand, currency, profit, correction)
-       VALUES (@deal_id, @month, @streamer, @brand, @currency, @profit, @correction)`,
+      `INSERT INTO month_closures (
+         deal_id, month, streamer, brand, currency, profit, correction, revenue_recipient
+       ) VALUES (
+         @deal_id, @month, @streamer, @brand, @currency, @profit, @correction, @revenue_recipient
+       )`,
     )
     .run({
       deal_id: deal.id,
@@ -539,6 +544,7 @@ const addClosure = (deal, overrides = {}) =>
       currency: 'EUR',
       profit: 100,
       correction: 0,
+      revenue_recipient: 'client',
       ...overrides,
     }).lastInsertRowid
 
@@ -656,6 +662,15 @@ test('each closure error is reported', async () => {
     closureBody(addClosure(newDeal({ brand_id: incomplete.id }))),
     'Add these to the brand first: Company Name, Tax ID',
   )
+})
+
+test('a closed month that Talents takes the revenue of cannot be invoiced here', async () => {
+  const id = addClosure(newDeal(), { revenue_recipient: 'talents' })
+  await assertClosureRejected(
+    closureBody(id),
+    'Talents takes the revenue of this closed month. Invoice it in Our Invoices.',
+  )
+  assert.deepEqual(allRows(), [])
 })
 
 test('closure and fix fee balances are independent', async () => {

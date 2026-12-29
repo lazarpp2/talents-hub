@@ -26,6 +26,18 @@ function addDealColumns(database) {
       'ALTER TABLE deals ADD COLUMN payment_method_id INTEGER REFERENCES client_payment_methods(id)',
     )
   }
+  if (!existing.has('revenue_recipient')) {
+    database.exec("ALTER TABLE deals ADD COLUMN revenue_recipient TEXT NOT NULL DEFAULT 'client'")
+  }
+}
+
+function addMonthClosureColumns(database) {
+  const existing = new Set(database.pragma('table_info(month_closures)').map(column => column.name))
+  if (!existing.has('revenue_recipient')) {
+    database.exec(
+      "ALTER TABLE month_closures ADD COLUMN revenue_recipient TEXT NOT NULL DEFAULT 'client'",
+    )
+  }
 }
 
 function addBrandColumns(database) {
@@ -228,8 +240,9 @@ export function getDb() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_month_closures_deal_month
         ON month_closures(deal_id, month);
 
-      -- Talents' own invoice to a brand, for 10% of a Fix Fee invoice, of a closed month or of a
-      -- brand's accumulated total. Everything it shows is copied here, like invoices. An invoice for
+      -- Talents' own invoice to a brand, for 10% of a Fix Fee invoice or of a closed month, for the
+      -- full amount of a closed month whose revenue Talents takes, or for a brand's accumulated
+      -- total. Everything it shows is copied here, like invoices. An invoice for
       -- one row has exactly one of invoice_id and month_closure_id, and the unique indexes make a
       -- double invoice impossible. An accumulated invoice has neither: its rows are in
       -- accumulated_revenue. A client_fee invoice is billed to a client, has neither source id, and
@@ -280,6 +293,7 @@ export function getDb() {
     addInvoiceColumns(db)
     addOurInvoiceColumns(db)
     addClientColumns(db)
+    addMonthClosureColumns(db)
   }
   return db
 }

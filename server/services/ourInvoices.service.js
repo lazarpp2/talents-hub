@@ -13,6 +13,8 @@ import {
 
 // The two readers give rows of the same shape. The streamer, brand, currency and month belong to the
 // source row; the company fields are the brand's current ones. An id narrows the result to one row.
+// amount, in currency units, is what Talents can invoice: 10% of the source's figure, or all of a
+// closed month whose revenue Talents takes. It is decided only here.
 // Fix fee invoices in the 'our' section are not revenue: only those with a NULL section are read.
 function readFixFeeRows(id) {
   const statement = getDb().prepare(
@@ -29,7 +31,7 @@ function readFixFeeRows(id) {
     source: 'fix_fee',
     source_id,
     month: row.created_at.slice(0, 7),
-    cents: toCents(amount),
+    amount: ownShare(toCents(amount)),
   }))
 }
 
@@ -37,7 +39,7 @@ function readClosureRows(id) {
   const statement = getDb().prepare(
     `SELECT month_closures.id, month_closures.created_at, month_closures.month,
             month_closures.streamer, month_closures.brand, month_closures.currency,
-            month_closures.profit, month_closures.correction,
+            month_closures.profit, month_closures.correction, month_closures.revenue_recipient,
             deals.brand_id, brands.company_name, brands.company_address, brands.tax_id
      FROM month_closures
      JOIN deals ON deals.id = month_closures.deal_id
@@ -45,12 +47,16 @@ function readClosureRows(id) {
      ${id === undefined ? '' : 'WHERE month_closures.id = ?'}`,
   )
   const rows = id === undefined ? statement.all() : statement.all(id)
-  return rows.map(({ id: source_id, profit, correction, ...row }) => ({
-    ...row,
-    source: 'month_closure',
-    source_id,
-    cents: toCents(profit) + toCents(correction),
-  }))
+  return rows.map(({ id: source_id, profit, correction, revenue_recipient, ...row }) => {
+    const cents = toCents(profit) + toCents(correction)
+    return {
+      ...row,
+      source: 'month_closure',
+      source_id,
+      // "|| 0" turns -0 into 0.
+      amount: revenue_recipient === 'talents' ? cents / 100 || 0 : ownShare(cents),
+    }
+  })
 }
 
 // Where each source's rows are read, and the our_invoices column that points back at them.
@@ -111,7 +117,7 @@ export function listRevenue() {
           streamer: row.streamer,
           brand: row.brand,
           month: row.month,
-          amount: ownShare(row.cents),
+          amount: row.amount,
           currency: row.currency,
           missing_brand_fields: missingBrandFields(row),
           our_invoice: invoice ? { id: invoice.id, number: invoice.number } : null,
@@ -128,13 +134,25 @@ export function listRevenue() {
     )
 }
 
+// revenue_recipient is null for a fix fee item.
 const listItems = ourInvoiceId =>
   getDb()
     .prepare(
-      `SELECT source, month, streamer, amount FROM accumulated_revenue
-       WHERE our_invoice_id = ? ORDER BY month, id`,
+      `SELECT accumulated_revenue.source, accumulated_revenue.month, accumulated_revenue.streamer,
+              accumulated_revenue.amount, month_closures.revenue_recipient
+       FROM accumulated_revenue
+       LEFT JOIN month_closures ON month_closures.id = accumulated_revenue.month_closure_id
+       WHERE accumulated_revenue.our_invoice_id = ?
+       ORDER BY accumulated_revenue.month, accumulated_revenue.id`,
     )
     .all(ourInvoiceId)
+
+// Null for an invoice that is not for one closed month, as it has no month_closure_id.
+const closureRecipient = closureId =>
+  getDb()
+    .prepare('SELECT revenue_recipient FROM month_closures WHERE id = ?')
+    .pluck()
+    .get(closureId) ?? null
 
 // Every invoice of ours, to brands and to clients, newest first.
 export function listOurInvoices() {
@@ -152,6 +170,7 @@ export function getOurInvoice(id) {
     company_name: row.company_name || null,
     company_address: row.company_address || null,
     tax_id: row.tax_id || null,
+    revenue_recipient: closureRecipient(row.month_closure_id),
     payment_details: JSON.parse(row.payment_details),
     ...(row.source === 'accumulated' && { items: listItems(row.id) }),
   }
@@ -178,7 +197,7 @@ function findOpenRow(body) {
         : ALREADY_INVOICED
     return { error, status: 409 }
   }
-  const amount = ownShare(row.cents)
+  const { amount } = row
   if (amount <= 0) return { error: 'This row has no amount to invoice', status: 400 }
   return { row, column, amount }
 }

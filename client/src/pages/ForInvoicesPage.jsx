@@ -42,6 +42,7 @@ export default function ForInvoicesPage() {
       return (
         <p className={styles.muted}>
           Nothing to invoice yet. Close a month in <Link className={styles.link} to="/app/invoicing/month-closure">Month Closure</Link>.
+          Months whose revenue Talents takes are in Our Invoices, under <Link className={styles.link} to="/app/our-invoices/revenue">Revenue</Link>.
         </p>
       )
     }

@@ -92,6 +92,7 @@ before(async () => {
     client_id: createClient(validateClient(CLIENT).value).id,
     brand_id: createBrand(validateBrand(BRAND).value).id,
     payment_recipient: 'talents',
+    revenue_recipient: 'client',
   }
   METHOD = createPaymentMethod(REQUIRED.client_id, 'crypto', {
     currency: 'USDT',
@@ -147,15 +148,17 @@ const allRows = () => getDb().prepare('SELECT * FROM deals ORDER BY id').all()
 
 const NOT_FOUND = { data: null, error: 'Deal not found' }
 
-test('the migration keeps the existing deal and adds the payment columns', () => {
+test('the migration keeps the existing deal and adds the payment and revenue columns', () => {
   const columns = getDb().pragma('table_info(deals)').map(column => column.name)
   assert.ok(columns.includes('payment_recipient'))
   assert.ok(columns.includes('payment_method_id'))
+  assert.ok(columns.includes('revenue_recipient'))
   const [row, ...rest] = allRows()
   assert.equal(rest.length, 0)
   assert.equal(row.cpa, 50)
   assert.equal(row.payment_recipient, null)
   assert.equal(row.payment_method_id, null)
+  assert.equal(row.revenue_recipient, 'client')
   getDb().prepare('DELETE FROM deals').run()
 })
 
@@ -242,6 +245,34 @@ test('a missing or unknown payment recipient is rejected', async () => {
   for (const payment_recipient of [undefined, null, '', 'brand', 'Talents', 1, ['talents']]) {
     await assertRejected({ payment_recipient }, 'Choose who receives the payment')
   }
+})
+
+test('each revenue recipient is accepted and returned', async () => {
+  for (const revenue_recipient of ['talents', 'client']) {
+    const res = await create({ revenue_recipient })
+    assert.equal(res.status, 201)
+    assert.equal(res.body.data.revenue_recipient, revenue_recipient)
+    const { id } = res.body.data
+    const listed = (await call('GET')).body.data.find(deal => deal.id === id)
+    assert.equal(listed.revenue_recipient, revenue_recipient)
+    assert.equal((await call('GET', { id })).body.data.revenue_recipient, revenue_recipient)
+  }
+})
+
+test('a missing or unknown revenue recipient is rejected', async () => {
+  for (const revenue_recipient of [undefined, null, '', 'streamer', 'Talents', 1, ['talents']]) {
+    await assertRejected({ revenue_recipient }, 'Choose who takes the revenue')
+  }
+})
+
+test('a PUT can change the revenue recipient', async () => {
+  const { data: created } = (await create()).body
+  assert.equal(created.revenue_recipient, 'client')
+
+  const res = await put(created.id, { ...REQUIRED, revenue_recipient: 'talents' })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.data.revenue_recipient, 'talents')
+  assert.equal(dealRow(created.id).revenue_recipient, 'talents')
 })
 
 test('a streamer deal needs a payment method of its client', async () => {

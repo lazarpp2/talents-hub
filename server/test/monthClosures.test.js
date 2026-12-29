@@ -118,10 +118,12 @@ const dealBody = ({
   api_token = TOKEN,
   client_id = client.id,
   cpa,
+  revenue_recipient = 'client',
 } = {}) => ({
   client_id,
   brand_id: brandId(brand, currency),
   payment_recipient: 'talents',
+  revenue_recipient,
   base_url,
   api_token,
   cpa,
@@ -435,6 +437,37 @@ test('corrections are stored, and the amount is the profit with its correction',
       [ids[0], 275.5],
     ],
   )
+})
+
+test('a month that Talents takes the revenue of is totalled but is not for invoice', async () => {
+  const talents = addDeal({ revenue_recipient: 'talents' })
+  const clients = addGlobexDeal()
+  await assertClosed([
+    { deal_id: talents, profit: 250 },
+    { deal_id: clients, profit: 100 },
+  ])
+  const stored = () =>
+    getDb().prepare('SELECT deal_id, revenue_recipient FROM month_closures ORDER BY id').all()
+  const expected = [
+    { deal_id: talents, revenue_recipient: 'talents' },
+    { deal_id: clients, revenue_recipient: 'client' },
+  ]
+  assert.deepEqual(stored(), expected)
+  const before = await getClosures()
+  assert.deepEqual(
+    before.for_invoice.map(row => row.deal_id),
+    [clients],
+  )
+  assert.deepEqual(before.months, [
+    { month: MONTH, currency: 'USD', profit: 350, corrections: 0, remaining: 350 },
+  ])
+
+  // Editing the deal leaves its closed month as it was.
+  const edited = await call('PUT', `/api/deals/${talents}`, dealBody({ revenue_recipient: 'client' }))
+  assert.equal(edited.status, 200, edited.text)
+  assert.equal(edited.body.data.revenue_recipient, 'client')
+  assert.deepEqual(stored(), expected)
+  assert.deepEqual(await getClosures(), before)
 })
 
 test('a correction larger than the profit gives a negative amount that is still listed', async () => {

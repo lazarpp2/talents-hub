@@ -26,5 +26,10 @@ export const PAYMENT_RECIPIENTS = [
   { value: 'talents', label: 'Talents' },
   { value: 'streamer', label: 'Streamer' },
 ]
+// Who takes a deal's revenue from the brand.
+export const REVENUE_RECIPIENTS = [
+  { value: 'talents', label: 'Talents' },
+  { value: 'client', label: 'Client' },
+]
 export const labelFor = (options, value) =>
   options.find(option => option.value === value)?.label ?? value
