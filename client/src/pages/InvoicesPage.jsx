@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import InvoicesTable from '../components/InvoicesTable.jsx'
-import { request } from '../lib/api.js'
-import { formatMoney } from '../lib/invoices.js'
+import MoveInvoiceDialog from '../components/MoveInvoiceDialog.jsx'
+import { formatMoney, loadInvoices } from '../lib/invoices.js'
 import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTabPage.module.css'
 
@@ -11,13 +11,12 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState(null)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(null)
+  const [sending, setSending] = useState(null)
 
   const load = useCallback(async () => {
     setError('')
     try {
-      const all = await request('/api/invoices')
-      // Those in section 'our' are listed in Our Invoices.
-      setInvoices(all.filter(invoice => invoice.section !== 'our'))
+      setInvoices(await loadInvoices(false, 'generated'))
     } catch (err) {
       setError(err.message)
     }
@@ -35,6 +34,11 @@ export default function InvoicesPage() {
     setDeleting(current => (current?.id === id ? null : current))
   }
 
+  function handleMoved(number) {
+    setInvoices(current => current.filter(invoice => invoice.number !== number))
+    setSending(current => (current?.number === number ? null : current))
+  }
+
   function renderContent() {
     if (error) {
       return (
@@ -48,12 +52,12 @@ export default function InvoicesPage() {
     if (invoices.length === 0) {
       return (
         <p className={styles.muted}>
-          No invoices yet. Generate one from <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link> or{' '}
+          No invoices to send. Generate one from <Link className={styles.link} to="/app/invoicing/fix-fees">Fix Fees</Link> or{' '}
           <Link className={styles.link} to="/app/invoicing/for-invoices">For Invoices</Link>.
         </p>
       )
     }
-    return <InvoicesTable invoices={invoices} onDelete={setDeleting} />
+    return <InvoicesTable invoices={invoices} onDelete={setDeleting} onSend={setSending} />
   }
 
   return (
@@ -82,6 +86,19 @@ export default function InvoicesPage() {
             `${formatMoney(deleting.amount, deleting.currency)} goes back to the ${formatMonth(deleting.month)} balance in For Invoices. `}
           This cannot be undone.
         </ConfirmDeleteDialog>
+      )}
+      {sending && (
+        <MoveInvoiceDialog
+          key={sending.number}
+          invoice={sending}
+          to="sent"
+          title="Mark as sent"
+          confirmLabel="Sent"
+          onClose={() => setSending(null)}
+          onMoved={() => handleMoved(sending.number)}
+        >
+          Mark {sending.number} for {sending.brand ?? sending.streamer} as sent? It moves from Invoices to Sent.
+        </MoveInvoiceDialog>
       )}
     </div>
   )

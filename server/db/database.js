@@ -54,6 +54,9 @@ function addInvoiceColumns(database) {
   }
   if (!existing.has('month')) database.exec('ALTER TABLE invoices ADD COLUMN month TEXT')
   if (!existing.has('section')) database.exec('ALTER TABLE invoices ADD COLUMN section TEXT')
+  if (!existing.has('status')) {
+    database.exec("ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'generated'")
+  }
   database.exec(
     'CREATE INDEX IF NOT EXISTS idx_invoices_month_closure ON invoices(month_closure_id)',
   )
@@ -65,6 +68,9 @@ function addOurInvoiceColumns(database) {
     database.exec(
       'ALTER TABLE our_invoices ADD COLUMN client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL',
     )
+  }
+  if (!existing.has('status')) {
+    database.exec("ALTER TABLE our_invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'generated'")
   }
 }
 

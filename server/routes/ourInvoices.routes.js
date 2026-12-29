@@ -12,6 +12,7 @@ import {
   createAccumulatedInvoice,
   listOurInvoices,
   validateClientInvoice,
+  moveOurInvoice,
 } from '../services/ourInvoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
@@ -64,6 +65,12 @@ router.get('/:id', (req, res) => {
   if (!invoice) return notFound(res)
   res.set('Cache-Control', 'no-store')
   return res.json({ data: invoice, error: null })
+})
+
+router.put('/:id/status', (req, res) => {
+  const { value, error, status } = moveOurInvoice(Number(req.params.id), req.body)
+  if (error) return res.status(status).json({ data: null, error })
+  return res.json({ data: value, error: null })
 })
 
 export default router

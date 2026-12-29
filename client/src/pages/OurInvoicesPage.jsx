@@ -14,6 +14,8 @@ export default function OurInvoicesPage() {
         <NavLink to="/app/our-invoices/fix-fees" className={tabClass}>Fix Fees</NavLink>
         <NavLink to="/app/our-invoices/accumulated" className={tabClass}>Accumulated Revenue</NavLink>
         <NavLink to="/app/our-invoices/invoices" className={tabClass}>Invoices</NavLink>
+        <NavLink to="/app/our-invoices/sent" className={tabClass}>Sent</NavLink>
+        <NavLink to="/app/our-invoices/received" className={tabClass}>Received</NavLink>
       </nav>
       <Outlet />
     </div>

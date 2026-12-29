@@ -270,6 +270,14 @@ test('an amount in the body is ignored', async () => {
   assert.equal(allRows()[0].amount, 10)
 })
 
+test('a new invoice has status generated in the response, the list and GET /:id', async () => {
+  const res = await generate('month_closure', closeMonth(newDeal()))
+  assert.equal(res.status, 201, res.body.error)
+  assert.equal(res.body.data.status, 'generated')
+  assert.equal((await call('GET', '/our-invoices')).body.data[0].status, 'generated')
+  assert.equal((await call('GET', `/our-invoices/${res.body.data.id}`)).body.data.status, 'generated')
+})
+
 test('a second invoice for the same row returns 409 and stores nothing', async () => {
   const deal = newDeal()
   const invoice = await fixFeeInvoice(deal, 100)
@@ -864,9 +872,84 @@ test('an existing our_invoices table gains client_id and keeps its row', () => {
     const migrated = new Database(dbPath)
     assert.deepEqual(
       migrated.prepare('SELECT * FROM our_invoices').all(),
-      [{ ...original, client_id: null }],
+      [{ ...original, client_id: null, status: 'generated' }],
       `open ${open}`,
     )
     migrated.close()
   }
+})
+
+const move = (id, from, to, options) =>
+  call('PUT', `/our-invoices/${id}/status`, { body: { from, to }, ...options })
+
+async function assertNotMoved(res, status, error) {
+  assert.equal(res.status, status)
+  assert.deepEqual(res.body, { data: null, error })
+}
+
+test('moving without a cookie returns 401, and a manager may move an invoice', async () => {
+  const invoice = (await requestPayment()).body.data
+  const res = await move(invoice.id, 'generated', 'sent', { cookie: null })
+  assert.equal(res.status, 401)
+  assert.equal(res.body.data, null)
+  assert.equal(allRows()[0].status, 'generated')
+
+  const moved = await move(invoice.id, 'generated', 'sent', { cookie: managerCookie })
+  assert.equal(moved.status, 200)
+  assert.equal(moved.body.data.status, 'sent')
+})
+
+test('an invoice moves to sent, to received and back one step at a time', async () => {
+  const invoice = (await requestPayment()).body.data
+  let from = 'generated'
+  for (const to of ['sent', 'received', 'sent', 'generated']) {
+    const res = await move(invoice.id, from, to)
+    assert.equal(res.status, 200, res.body.error)
+    assert.deepEqual(res.body, { data: { ...invoice, status: to }, error: null })
+    assert.deepEqual((await call('GET', '/our-invoices')).body.data, [res.body.data])
+    from = to
+  }
+})
+
+test('a move that is not allowed returns 400', async () => {
+  const invoice = (await requestPayment()).body.data
+  const before = allRows()
+  for (const [from, to] of [
+    ['generated', 'received'],
+    ['received', 'generated'],
+    ['sent', 'sent'],
+    ['generated', 'paid'],
+    ['toString', 'sent'],
+    [['generated'], 'sent'],
+  ]) {
+    await assertNotMoved(await move(invoice.id, from, to), 400, 'Choose where to move this invoice')
+  }
+  const res = await call('PUT', `/our-invoices/${invoice.id}/status`)
+  await assertNotMoved(res, 400, 'Choose where to move this invoice')
+  assert.deepEqual(allRows(), before)
+})
+
+test('moving an unknown or non-numeric id returns 404', async () => {
+  for (const id of [999999, 'abc']) {
+    await assertNotMoved(await move(id, 'generated', 'sent'), 404, 'Invoice not found')
+  }
+})
+
+test('moving from a status the invoice no longer has returns 409', async () => {
+  const invoice = (await requestPayment()).body.data
+  const before = allRows()
+  const res = await move(invoice.id, 'sent', 'received')
+  await assertNotMoved(res, 409, 'This invoice has already been moved. Refresh the page.')
+  assert.deepEqual(allRows(), before)
+})
+
+test('moving an AFF invoice to sent leaves its revenue row unchanged', async () => {
+  const invoice = await fixFeeInvoice(newDeal(), 100)
+  const before = await revenue()
+  assert.equal(before.length, 1)
+  const res = await call('PUT', `/invoices/${invoice.id}/status`, {
+    body: { from: 'generated', to: 'sent' },
+  })
+  assert.equal(res.status, 200, res.body.error)
+  assert.deepEqual(await revenue(), before)
 })

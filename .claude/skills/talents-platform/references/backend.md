@@ -23,11 +23,12 @@
 - `server/services/dashboard.service.js`: `getHighlights`, the dashboard's counts and available revenue.
 - `server/routes/dashboard.routes.js`: the `/api/dashboard` and `/api/dashboard/comparison` routes, behind `requireAuth`.
 - `server/services/comparison.service.js`: `comparisonPeriods` and `getComparison`, this month's FTDs and deposits against last month's.
-- `server/services/invoices.service.js`: `listFixFees`, `ownShare`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
+- `server/services/invoiceStatus.service.js`: `changeInvoiceStatus`, which moves a row of `invoices` or `our_invoices` between statuses.
+- `server/services/invoices.service.js`: `listFixFees`, `ownShare`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice`, `moveInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
 - `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
-- `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice`, `validateAccumulation`, `createAccumulation`, `listAccumulated`, `validateAccumulatedInvoice`, `createAccumulatedInvoice`, `listOurInvoices`, `validateClientInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
+- `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice`, `validateAccumulation`, `createAccumulation`, `listAccumulated`, `validateAccumulatedInvoice`, `createAccumulatedInvoice`, `listOurInvoices`, `validateClientInvoice`, `moveOurInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
 - `server/routes/ourInvoices.routes.js`: the `/api/our-invoices` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
 - `server/routes/managers.routes.js`: the `/api/managers` routes, all behind `requireAuth` and `requireAdmin`.
@@ -306,8 +307,9 @@ A generated proforma, for a fix fee or a closed month.
 | `month_closure_id` | `INTEGER REFERENCES month_closures(id)` | Indexed. Set for `month_closure`, else `NULL` |
 | `month` | `TEXT` | `YYYY-MM`, copied from the closed month. `NULL` for `fix_fee` |
 | `section` | `TEXT` | `our` (listed under Our Invoices) or `NULL` (AFF Invoicing). See below |
+| `status` | `TEXT NOT NULL DEFAULT 'generated'` | `generated`, `sent` or `received` |
 
-`getDb()` adds `month_closure_id`, `month` and `section` with `ALTER TABLE`; they are not in the
+`getDb()` adds `month_closure_id`, `month`, `section` and `status` with `ALTER TABLE`; they are not in the
 `CREATE TABLE` statement.
 
 `section` is `our` for a `fix_fee` invoice when the deal's `payment_recipient` and the invoice's
@@ -324,7 +326,7 @@ the streamer or the payment details never change an issued document. Never read 
 
 There is no `ON DELETE` clause on `deal_id`: the database refuses to delete a deal that has invoices.
 
-`toPublicInvoice(row)` gives `{ id, number, source, section, deal_id, month_closure_id, month, streamer, brand, receiver, payment_type,
+`toPublicInvoice(row)` gives `{ id, number, source, section, status, deal_id, month_closure_id, month, streamer, brand, receiver, payment_type,
 amount, currency, created_at }`, never the payment details, and `null` for no row. `number` is `PF-`
 and the id padded to 5 digits (`PF-00001`); it is not stored. Only `getInvoice(id)` adds
 `company_name`, `company_address`, `tax_id` and `payment_details`. Never log the payment details or
@@ -340,6 +342,12 @@ requests cannot both spend the same balance: put no `await` between them.
 The balance is never stored, so deleting an invoice returns its amount to the deal's fix
 fee balance or to the closed month's balance. A deleted
 invoice's number is not reused (`id` is `AUTOINCREMENT`).
+
+`status` moves one step at a time: `generated` → `sent` → `received`, and back `received` → `sent` →
+`generated`. `changeInvoiceStatus(table, id, body)` takes `{ from, to }`, where `from` is the status
+the user saw, and refuses, in this order, a move not listed (400), an unknown id (404) and a `from`
+that is no longer the row's status (409). It runs synchronously: put no `await` in it. Only a
+`generated` invoice can be deleted. `status` changes no balance or other amount.
 
 ## Schema: `month_closures`
 
@@ -406,6 +414,7 @@ of the brand's accumulated total, or to a client, for a requested payment.
 | `amount` | `REAL NOT NULL` | Talents' 10%, more than 0. For `client_fee`, the requested amount |
 | `currency` | `TEXT NOT NULL` | Copied from the invoice, closed month or accumulated rows. For `client_fee`, `CLIENT_FEE_CURRENCIES[payment_type]` |
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
+| `status` | `TEXT NOT NULL DEFAULT 'generated'` | Added by `addOurInvoiceColumns`. `generated`, `sent` or `received` |
 
 **Snapshot rule:** everything the invoice shows is copied onto its row, like `invoices`. Never read it
 live. The company fields are the brand's when the invoice is generated. A `client_fee` invoice stores
@@ -424,7 +433,7 @@ two source ids have no `ON DELETE` clause: the database refuses to delete an AFF
 has one of these, and `invoiceHasOurInvoice` tells whether it does. It is also true for an invoice in
 `accumulated_revenue`.
 
-`toPublicOurInvoice(row)` gives `{ id, number, source, invoice_id, month_closure_id, month, streamer,
+`toPublicOurInvoice(row)` gives `{ id, number, source, status, invoice_id, month_closure_id, month, streamer,
 brand, payment_type, amount, currency, created_at }`, never the payment details, and `null` for no row.
 `brand` is `null` for `client_fee`, and `client_id` is not part of the shape.
 `number` is `TH-` and the id padded to 5 digits (`TH-00001`); it is not stored. Only `getOurInvoice(id)`
@@ -442,6 +451,8 @@ missing_brand_fields, our_invoice, created_at }` rows, newest month first, with 
 `{ id, number }` or `null`. A row in `accumulated_revenue` is left out while its `our_invoice_id` is
 `NULL`; once set, the row is listed again and `our_invoice` names that shared invoice.
 `validateOurInvoice` and `createOurInvoice` run synchronously: put no `await` between them.
+
+`moveOurInvoice(id, body)` moves `status` as described under `invoices`.
 
 ## Schema: `accumulated_revenue`
 
@@ -622,7 +633,8 @@ Every API response is `{ data, error }`.
 | `POST /api/invoices/month-closures` `{ month_closure_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, as for `fix-fees` | 401; 400 `Choose a closed month`, `Closed month not found`, `This closed month has no amount to invoice`, or the message for the first problem as for `fix-fees` |
 | `GET /api/invoices` | 200 `data:` every invoice, newest first, without payment details | 401 |
 | `GET /api/invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details`, sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
-| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found`; 409 `This invoice is part of Our Invoices and cannot be deleted.` |
+| `PUT /api/invoices/:id/status` `{ from, to }` | 200 `data:` the invoice with its new `status`, without payment details | 401; 400 `Choose where to move this invoice`; 404 `Invoice not found`; 409 `This invoice has already been moved. Refresh the page.` |
+| `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found`; 409 `This invoice is part of Our Invoices and cannot be deleted.`; 409 `This invoice has been sent and cannot be deleted. Move it back to Invoices first.` |
 | `GET /api/our-invoices` | 200 `data:` every invoice of ours, to brands and to clients, newest first, without payment details | 401 |
 | `POST /api/our-invoices/clients` `{ client_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. A `currency` in the body is ignored | 401; 400 `Choose a client`, `Choose Crypto or Bank`, `The Talents payment details are not filled in` or `Amount must be more than 0, with up to 2 decimals`; 404 `Client not found` |
 | `GET /api/our-invoices/revenue` | 200 `data:` the revenue rows (see `our_invoices`): every `fix_fee` invoice with a `NULL` `section` and every closed month not waiting in Accumulated Revenue, newest month first: `{ source, source_id, streamer, brand, month, amount, currency, missing_brand_fields, our_invoice, created_at }` | 401 |
@@ -631,6 +643,7 @@ Every API response is `{ data, error }`.
 | `POST /api/our-invoices/accumulated` `{ brand_id, currency, amount, payment_type }` | 201 `data:` the new invoice, without payment details | 401; 400 `Choose a brand`, `Add these to the brand first: <fields>`, `Choose Crypto or Bank` or `The Talents payment details are not filled in`; 404 `Nothing is accumulated for this brand`; 409 `The accumulated amount has changed. Refresh the page.` |
 | `POST /api/our-invoices/accumulate` `{ source, source_id }` | 201 `data: { source, source_id }` | 401; 400 `Choose a revenue row` or `This row has no amount to invoice`; 404 `Revenue row not found`; 409 `An invoice has already been generated for this row.` or `This row is already in Accumulated Revenue.` |
 | `GET /api/our-invoices/:id` | 200 `data:` the invoice with `company_name`, `company_address`, `tax_id` and `payment_details` (and `items` for `accumulated`), sent with `Cache-Control: no-store` | 401; 404 `Invoice not found` |
+| `PUT /api/our-invoices/:id/status` `{ from, to }` | 200 `data:` the invoice with its new `status`, without payment details | 401; 400 `Choose where to move this invoice`; 404 `Invoice not found`; 409 `This invoice has already been moved. Refresh the page.` |
 | `GET /api/month-closures` | 200 `data: { months, for_invoice }`. `months` is `{ month, currency, profit, corrections, remaining }`, newest month first, then by currency. `for_invoice` is every closure, newest first: `{ id, deal_id, client_id, streamer, brand, month, amount, invoiced, balance, currency, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `balance` is negative for a negative amount. `streamer`, `brand` and `currency` are the closure's; `client_id` and the payment fields are the deal's | 401 |
 | `GET /api/month-closures/months` | 200 `data:` the closable months (`YYYY-MM`), newest first | 401 |
 | `GET /api/month-closures/months/:month` | 200 `data: { month, open, rows, ignored, unavailable, closed_count }`, sent with `Cache-Control: no-store`. An iGsuite failure is an `unavailable` row, so still 200, never 401 | 401; 400 `Choose a month` |

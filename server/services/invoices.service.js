@@ -2,6 +2,7 @@ import { getDb } from '../db/database.js'
 import { PAYMENT_RECIPIENTS, PAYMENT_TYPES } from '../../shared/clientOptions.js'
 import { getPaymentMethod, validatePaymentMethod } from './clientPaymentMethods.service.js'
 import { isAmount } from './deals.service.js'
+import { changeInvoiceStatus } from './invoiceStatus.service.js'
 import { getPaymentDetails } from './paymentDetails.service.js'
 
 // The payment details fields an invoice copies, per type.
@@ -109,6 +110,7 @@ export function toPublicInvoice(row) {
     number: `PF-${String(row.id).padStart(5, '0')}`,
     source: row.source,
     section: row.section,
+    status: row.status,
     deal_id: row.deal_id,
     month_closure_id: row.month_closure_id,
     month: row.month,
@@ -266,6 +268,12 @@ export function createInvoice(value) {
     )
     .run(value)
   return toPublicInvoice(getRow(info.lastInsertRowid))
+}
+
+export function moveInvoice(id, body) {
+  const result = changeInvoiceStatus('invoices', id, body)
+  if (result.error) return result
+  return { value: toPublicInvoice(getRow(id)) }
 }
 
 // Fix fee and closed month balances are worked out from the rows, so deleting an invoice returns its

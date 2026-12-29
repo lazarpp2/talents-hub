@@ -402,6 +402,7 @@ test('each receiver and payment type stores its own fields', async () => {
       number: `PF-${String(id).padStart(5, '0')}`,
       source: 'fix_fee',
       section: receiver === 'talents' ? 'our' : null,
+      status: 'generated',
       deal_id: deal.id,
       month_closure_id: null,
       month: null,
@@ -431,6 +432,14 @@ test('each receiver and payment type stores its own fields', async () => {
   const ids = list.body.data.map(invoice => invoice.id)
   assert.deepEqual(ids, [...ids].sort((a, b) => b - a))
   for (const invoice of list.body.data) assert.ok(!('payment_details' in invoice))
+})
+
+test('a new invoice has status generated in the response, the list and GET /:id', async () => {
+  const res = await post(talentsBody(newDeal()))
+  assert.equal(res.status, 201, res.body.error)
+  assert.equal(res.body.data.status, 'generated')
+  assert.equal((await call('GET')).body.data[0].status, 'generated')
+  assert.equal((await call('GET', `/${res.body.data.id}`)).body.data.status, 'generated')
 })
 
 test('later edits do not change an issued invoice', async () => {
@@ -557,7 +566,9 @@ const closureRow = async id => {
 }
 
 test('the migration keeps the existing invoice and adds the closure columns', () => {
-  assert.deepEqual(migratedRows, [{ ...oldRow, month_closure_id: null, month: null, section: null }])
+  assert.deepEqual(migratedRows, [
+    { ...oldRow, month_closure_id: null, month: null, section: null, status: 'generated' },
+  ])
   const indexes = getDb().pragma('index_list(invoices)').map(index => index.name)
   assert.ok(indexes.includes('idx_invoices_month_closure'))
 })
@@ -588,6 +599,7 @@ test("a closure invoice stores the closed month's data for both receivers", asyn
       assert.deepEqual(fields, {
         source: 'month_closure',
         section: null,
+        status: 'generated',
         deal_id: deal.id,
         month_closure_id: id,
         month: '2026-11',
@@ -656,4 +668,88 @@ test('closure and fix fee balances are independent', async () => {
   assert.equal((await post(talentsBody(deal))).status, 201)
   assert.equal((await listedDeal(deal)).balance, 900)
   assert.equal((await closureRow(id)).balance, 90)
+})
+
+const move = (id, from, to, options) =>
+  call('PUT', `/${id}/status`, { body: { from, to }, ...options })
+
+async function assertNotMoved(res, status, error) {
+  assert.equal(res.status, status)
+  assert.deepEqual(res.body, { data: null, error })
+}
+
+test('moving without a cookie returns 401, and a manager may move an invoice', async () => {
+  const invoice = (await post(talentsBody(newDeal()))).body.data
+  const res = await move(invoice.id, 'generated', 'sent', { cookie: null })
+  assert.equal(res.status, 401)
+  assert.equal(res.body.data, null)
+  assert.equal(allRows()[0].status, 'generated')
+
+  const moved = await move(invoice.id, 'generated', 'sent', { cookie: managerCookie })
+  assert.equal(moved.status, 200)
+  assert.equal(moved.body.data.status, 'sent')
+})
+
+test('an invoice moves to sent, to received and back one step at a time', async () => {
+  const invoice = (await post(talentsBody(newDeal()))).body.data
+  let from = 'generated'
+  for (const to of ['sent', 'received', 'sent', 'generated']) {
+    const res = await move(invoice.id, from, to)
+    assert.equal(res.status, 200, res.body.error)
+    assert.deepEqual(res.body, { data: { ...invoice, status: to }, error: null })
+    assert.deepEqual((await call('GET', '')).body.data, [res.body.data])
+    from = to
+  }
+})
+
+test('a move that is not allowed returns 400', async () => {
+  const invoice = (await post(talentsBody(newDeal()))).body.data
+  const before = allRows()
+  for (const [from, to] of [
+    ['generated', 'received'],
+    ['received', 'generated'],
+    ['sent', 'sent'],
+    ['generated', 'paid'],
+    ['toString', 'sent'],
+    [['generated'], 'sent'],
+  ]) {
+    await assertNotMoved(await move(invoice.id, from, to), 400, 'Choose where to move this invoice')
+  }
+  const res = await call('PUT', `/${invoice.id}/status`)
+  await assertNotMoved(res, 400, 'Choose where to move this invoice')
+  assert.deepEqual(allRows(), before)
+})
+
+test('moving an unknown or non-numeric id returns 404', async () => {
+  for (const id of [999999, 'abc']) {
+    await assertNotMoved(await move(id, 'generated', 'sent'), 404, 'Invoice not found')
+  }
+})
+
+test('moving from a status the invoice no longer has returns 409', async () => {
+  const invoice = (await post(talentsBody(newDeal()))).body.data
+  const before = allRows()
+  const res = await move(invoice.id, 'sent', 'received')
+  await assertNotMoved(res, 409, 'This invoice has already been moved. Refresh the page.')
+  assert.deepEqual(allRows(), before)
+})
+
+test('a sent or received invoice cannot be deleted until it is moved back', async () => {
+  const { data } = (await post(talentsBody(newDeal()))).body
+  const error = 'This invoice has been sent and cannot be deleted. Move it back to Invoices first.'
+  const assertKept = async () => {
+    const res = await call('DELETE', `/${data.id}`)
+    assert.equal(res.status, 409)
+    assert.deepEqual(res.body, { data: null, error })
+    assert.equal(allRows().length, 1)
+  }
+
+  await move(data.id, 'generated', 'sent')
+  await assertKept()
+  await move(data.id, 'sent', 'received')
+  await assertKept()
+  await move(data.id, 'received', 'sent')
+  await move(data.id, 'sent', 'generated')
+  assert.equal((await call('DELETE', `/${data.id}`)).status, 200)
+  assert.deepEqual(allRows(), [])
 })

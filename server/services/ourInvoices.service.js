@@ -2,6 +2,7 @@ import { getDb } from '../db/database.js'
 import { CLIENT_FEE_CURRENCIES, PAYMENT_TYPES } from '../../shared/clientOptions.js'
 import { getClient } from './clients.service.js'
 import { isAmount } from './deals.service.js'
+import { changeInvoiceStatus } from './invoiceStatus.service.js'
 import {
   listTalentsPaymentMethods,
   missingBrandFields,
@@ -77,6 +78,7 @@ export function toPublicOurInvoice(row) {
     id: row.id,
     number: `TH-${String(row.id).padStart(5, '0')}`,
     source: row.source,
+    status: row.status,
     invoice_id: row.invoice_id,
     month_closure_id: row.month_closure_id,
     month: row.month,
@@ -418,6 +420,12 @@ export function validateClientInvoice(body) {
       currency: CLIENT_FEE_CURRENCIES[payment_type],
     },
   }
+}
+
+export function moveOurInvoice(id, body) {
+  const result = changeInvoiceStatus('our_invoices', id, body)
+  if (result.error) return result
+  return { value: toPublicOurInvoice(getRow(id)) }
 }
 
 export function invoiceHasOurInvoice(invoiceId) {

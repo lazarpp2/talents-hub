@@ -9,6 +9,7 @@ import {
   validateClosureInvoice,
   createInvoice,
   deleteInvoice,
+  moveInvoice,
 } from '../services/invoices.service.js'
 import { invoiceHasOurInvoice } from '../services/ourInvoices.service.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -54,11 +55,22 @@ router.get('/:id', (req, res) => {
   return res.json({ data: invoice, error: null })
 })
 
+router.put('/:id/status', (req, res) => {
+  const { value, error, status } = moveInvoice(Number(req.params.id), req.body)
+  if (error) return res.status(status).json({ data: null, error })
+  return res.json({ data: value, error: null })
+})
+
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id)
   // Checked first: the our_invoices foreign key would otherwise throw and surface as a 500.
   if (invoiceHasOurInvoice(id)) {
     const error = 'This invoice is part of Our Invoices and cannot be deleted.'
+    return res.status(409).json({ data: null, error })
+  }
+  const invoice = getInvoice(id)
+  if (invoice && invoice.status !== 'generated') {
+    const error = 'This invoice has been sent and cannot be deleted. Move it back to Invoices first.'
     return res.status(409).json({ data: null, error })
   }
   if (!deleteInvoice(id)) return notFound(res)

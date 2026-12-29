@@ -1,17 +1,11 @@
 import { FaEye } from 'react-icons/fa6'
 import { Link } from 'react-router-dom'
 import { PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
+import { REVENUE_TYPES } from '../lib/invoices.js'
 import { formatMonth } from '../lib/periods.js'
 import styles from './InvoicingTable.module.css'
 
-const REVENUE_TYPES = {
-  fix_fee: 'Fix Fee',
-  client_fee: 'Client Fee',
-  month_closure: 'Revenue',
-  accumulated: 'Revenue',
-}
-
-export default function OurInvoicesTable({ invoices, onDelete }) {
+export default function OurInvoicesTable({ invoices, onDelete, onSend }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -50,6 +44,14 @@ export default function OurInvoicesTable({ invoices, onDelete }) {
                     >
                       <FaEye aria-hidden="true" />
                     </Link>
+                    <button
+                      className={styles.button}
+                      type="button"
+                      onClick={() => onSend(invoice)}
+                      aria-label={`Mark invoice ${invoice.number} as sent`}
+                    >
+                      Sent
+                    </button>
                     {proforma && (
                       <button
                         className={styles.button}

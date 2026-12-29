@@ -4,7 +4,7 @@ import { PAYMENT_RECIPIENTS, PAYMENT_TYPES, labelFor } from '../../../shared/cli
 import { formatDate } from '../lib/invoices.js'
 import styles from './InvoicingTable.module.css'
 
-export default function InvoicesTable({ invoices, onDelete }) {
+export default function InvoicesTable({ invoices, onDelete, onSend }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -40,7 +40,14 @@ export default function InvoicesTable({ invoices, onDelete }) {
                   >
                     <FaEye aria-hidden="true" />
                   </Link>
-                  <button className={styles.button} type="button" disabled title="Coming soon">Sent</button>
+                  <button
+                    className={styles.button}
+                    type="button"
+                    onClick={() => onSend(invoice)}
+                    aria-label={`Mark proforma ${invoice.number} as sent`}
+                  >
+                    Sent
+                  </button>
                   <button
                     className={styles.button}
                     type="button"

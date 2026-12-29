@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { PAYMENT_TYPES, labelFor } from '../../../shared/clientOptions.js'
 import { request } from '../lib/api.js'
 import { formatDate, formatMoney } from '../lib/invoices.js'
@@ -90,7 +90,8 @@ function ProformaDocument({ invoice, describe }) {
 }
 
 // Outside AppLayout, so that the sidebar is neither on screen nor in the printout.
-// The defaults show an AFF invoice.
+// The defaults show an AFF invoice. A link's state can override the back link,
+// so that it returns to the tab the invoice was opened from.
 export default function ProformaPage({
   apiPath = '/api/invoices',
   backTo = '/app/invoicing/invoices',
@@ -98,6 +99,7 @@ export default function ProformaPage({
   describe = describeAffInvoice,
 }) {
   const { id } = useParams()
+  const { state } = useLocation()
   // null until loaded.
   const [invoice, setInvoice] = useState(null)
   const [error, setError] = useState('')
@@ -142,7 +144,7 @@ export default function ProformaPage({
   return (
     <main className={styles.page}>
       <div className={styles.toolbar}>
-        <Link className={styles.back} to={backTo}>← {backLabel}</Link>
+        <Link className={styles.back} to={state?.backTo ?? backTo}>← {state?.backLabel ?? backLabel}</Link>
         <button className={styles.button} type="button" disabled={!invoice} onClick={() => window.print()}>
           Print / Save as PDF
         </button>

@@ -17,6 +17,7 @@ import DealsPage from './pages/DealsPage.jsx'
 import FixFeesPage from './pages/FixFeesPage.jsx'
 import ForInvoicesPage from './pages/ForInvoicesPage.jsx'
 import InvitePage from './pages/InvitePage.jsx'
+import InvoiceStatusPage from './pages/InvoiceStatusPage.jsx'
 import InvoicesPage from './pages/InvoicesPage.jsx'
 import InvoicingPage from './pages/InvoicingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
@@ -78,6 +79,8 @@ export default function App() {
               <Route path="month-closure" element={<MonthClosurePage />} />
               <Route path="for-invoices" element={<ForInvoicesPage />} />
               <Route path="invoices" element={<InvoicesPage />} />
+              <Route path="sent" element={<InvoiceStatusPage key="aff-sent" status="sent" />} />
+              <Route path="received" element={<InvoiceStatusPage key="aff-received" status="received" />} />
             </Route>
             <Route path="our-invoices" element={<OurInvoicesPage />}>
               <Route index element={<Navigate to="revenue" replace />} />
@@ -85,6 +88,8 @@ export default function App() {
               <Route path="fix-fees" element={<FixFeesPage key="our" ours />} />
               <Route path="accumulated" element={<AccumulatedRevenuePage />} />
               <Route path="invoices" element={<OurInvoicesListPage />} />
+              <Route path="sent" element={<InvoiceStatusPage key="our-sent" ours status="sent" />} />
+              <Route path="received" element={<InvoiceStatusPage key="our-received" ours status="received" />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

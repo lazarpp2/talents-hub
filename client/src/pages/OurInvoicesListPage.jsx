@@ -2,26 +2,20 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx'
 import OurInvoicesTable from '../components/OurInvoicesTable.jsx'
-import { request } from '../lib/api.js'
-import { formatMoney } from '../lib/invoices.js'
+import MoveInvoiceDialog from '../components/MoveInvoiceDialog.jsx'
+import { formatMoney, loadInvoices } from '../lib/invoices.js'
 import styles from './InvoicingTabPage.module.css'
-
-// Newest first. created_at sorts as text, and number is unique across both kinds.
-function newestFirst(a, b) {
-  return b.created_at.localeCompare(a.created_at) || b.number.localeCompare(a.number)
-}
 
 export default function OurInvoicesListPage() {
   const [invoices, setInvoices] = useState(null)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(null)
+  const [sending, setSending] = useState(null)
 
   const load = useCallback(async () => {
     setError('')
     try {
-      const [own, proformas] = await Promise.all([request('/api/our-invoices'), request('/api/invoices')])
-      const fixFees = proformas.filter(invoice => invoice.section === 'our')
-      setInvoices([...own, ...fixFees].sort(newestFirst))
+      setInvoices(await loadInvoices(true, 'generated'))
     } catch (err) {
       setError(err.message)
     }
@@ -39,6 +33,11 @@ export default function OurInvoicesListPage() {
     setDeleting(current => (current?.number === number ? null : current))
   }
 
+  function handleMoved(number) {
+    setInvoices(current => current.filter(invoice => invoice.number !== number))
+    setSending(current => (current?.number === number ? null : current))
+  }
+
   function renderContent() {
     if (error) {
       return (
@@ -52,13 +51,13 @@ export default function OurInvoicesListPage() {
     if (invoices.length === 0) {
       return (
         <p className={styles.muted}>
-          No invoices yet. Generate one from <Link className={styles.link} to="/app/our-invoices/revenue">Revenue</Link>,{' '}
+          No invoices to send. Generate one from <Link className={styles.link} to="/app/our-invoices/revenue">Revenue</Link>,{' '}
           <Link className={styles.link} to="/app/our-invoices/fix-fees">Fix Fees</Link> or{' '}
           <Link className={styles.link} to="/app/our-invoices/accumulated">Accumulated Revenue</Link>.
         </p>
       )
     }
-    return <OurInvoicesTable invoices={invoices} onDelete={setDeleting} />
+    return <OurInvoicesTable invoices={invoices} onDelete={setDeleting} onSend={setSending} />
   }
 
   return (
@@ -84,6 +83,19 @@ export default function OurInvoicesListPage() {
           {formatMoney(deleting.amount, deleting.currency)} goes back to the deal's balance in Fix Fees. This cannot be
           undone.
         </ConfirmDeleteDialog>
+      )}
+      {sending && (
+        <MoveInvoiceDialog
+          key={sending.number}
+          invoice={sending}
+          to="sent"
+          title="Mark as sent"
+          confirmLabel="Sent"
+          onClose={() => setSending(null)}
+          onMoved={() => handleMoved(sending.number)}
+        >
+          Mark {sending.number} for {sending.brand ?? sending.streamer} as sent? It moves from Invoices to Sent.
+        </MoveInvoiceDialog>
       )}
     </div>
   )

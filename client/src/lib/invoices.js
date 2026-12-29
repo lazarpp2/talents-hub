@@ -1,3 +1,38 @@
+import { request } from './api.js'
+
+export const REVENUE_TYPES = {
+  fix_fee: 'Fix Fee',
+  client_fee: 'Client Fee',
+  month_closure: 'Revenue',
+  accumulated: 'Revenue',
+}
+
+// Newest first. created_at sorts as text, and number is unique across both kinds.
+function newestFirst(a, b) {
+  return b.created_at.localeCompare(a.created_at) || b.number.localeCompare(a.number)
+}
+
+// One section's invoices with that status. Our Invoices also lists the PF-
+// invoices with section 'our', which AFF Invoicing leaves out.
+export async function loadInvoices(ours, status) {
+  let invoices
+  if (ours) {
+    const [own, proformas] = await Promise.all([request('/api/our-invoices'), request('/api/invoices')])
+    const fixFees = proformas.filter(invoice => invoice.section === 'our')
+    invoices = [...own, ...fixFees].sort(newestFirst)
+  } else {
+    const all = await request('/api/invoices')
+    invoices = all.filter(invoice => invoice.section !== 'our')
+  }
+  return invoices.filter(invoice => invoice.status === status)
+}
+
+// A PF- and a TH- invoice can share an id, so the number says which route to use.
+export function statusPath(invoice) {
+  const base = invoice.number.startsWith('PF-') ? '/api/invoices' : '/api/our-invoices'
+  return `${base}/${invoice.id}/status`
+}
+
 export function formatMoney(value, currency) {
   const amount = value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return currency === null ? amount : `${amount} ${currency}`
