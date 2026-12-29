@@ -20,6 +20,8 @@
 - `server/routes/deals.routes.js`: the `/api/deals` routes, all behind `requireAuth`.
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
+- `server/services/dashboard.service.js`: `getHighlights`, the dashboard's counts and available revenue.
+- `server/routes/dashboard.routes.js`: the `/api/dashboard` route, behind `requireAuth`.
 - `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
@@ -41,6 +43,7 @@
 - `server/test/brands.test.js`: the brands routes, their validation and the `brands` column migration.
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
+- `server/test/dashboard.test.js`: the dashboard route, its client and brand counts and its revenue totals.
 - `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee and closed month balances, the snapshot and the `invoices` column migration.
 - `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
 - `server/test/ourInvoices.test.js`: the Our Invoices routes, their validation, the 10% amounts, the snapshot, accumulating, client invoices, the list of all invoices, the `our_invoices` column migration and the AFF invoice delete guard.
@@ -572,6 +575,7 @@ Every API response is `{ data, error }`.
 | `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found`; 409 `This deal has invoices, so its client and brand cannot be changed.`, `This deal has closed months, so its client and brand cannot be changed.` or `Fix Fee cannot be lower than the amount already invoiced (<amount>).` (a `null` `fix_fee` counts as 0; lowering it to exactly the invoiced total is allowed) |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` or `This deal has closed months and cannot be deleted.` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
+| `GET /api/dashboard` | 200 `data: { clients: { active, new }, brands: { active, new }, available_revenue: { clients, talents } }`, with `clients` and `talents` lists of `{ currency, amount }`. `clients.active` counts status `client`; `clients.new` is clients of any status created this month. `brands.active` is brands with at least one deal; `brands.new` is brands created this month, with or without a deal. `available_revenue.clients` adds `fix_fee` from the Fix Fees rows and `remaining` from the closed months; `available_revenue.talents` adds `amount` from the Revenue rows and the Accumulated totals. One total per currency (never added together), sorted by name with `null` last, `[]` with no rows. Months are UTC | 401 |
 | `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
 | `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
 | `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |
@@ -609,7 +613,7 @@ Every API response is `{ data, error }`.
 - An `:id` that is not all digits gets the same 404 `Client not found`, `Brand not found`,
   `Deal not found`, `Invoice not found` or `Manager not found`.
 - 403 is `Only an admin can do this.`. Only `/api/managers`, `/api/payment-details` and
-  `POST /api/aff-platforms` are limited to the admin: managers may use clients, brands, deals, reports,
+  `POST /api/aff-platforms` are limited to the admin: managers may use the dashboard, clients, brands, deals, reports,
   invoices, month closures and Our Invoices, and may list the Aff Platforms. Through `/api/invoices` and `/api/our-invoices`
   they can read Talents' own payment details, which every proforma for Talents and every Our Invoices
   invoice shows; writing them stays admin only.

@@ -10,7 +10,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/login` | `LoginPage.jsx` | Sign-in for the admin and managers. A signed-in user goes to `/app` |
 | `/set-password` | `SetPasswordPage.jsx` | First-login password. A signed-in user goes to `/app` |
 | `/invite` | `InvitePage.jsx` | Public. A manager accepts an invite link and chooses a password |
-| `/app` | `DashboardPage.jsx` | Placeholder dashboard. Where sign-in lands |
+| `/app` | `DashboardPage.jsx` | Dashboard with the Highlights cards. Where sign-in lands |
 | `/app/clients` | `ClientsSectionPage.jsx` | Clients tabs |
 | `/app/clients` (index) | `ClientsPage.jsx` | Clients table with filters |
 | `/app/clients/fraud` | `ClientStatusPage.jsx` | Fraud clients with filters |
@@ -55,6 +55,15 @@ padding already applied. A new signed-in page needs a nested route and a `NavLin
 "Deals" sits directly under "Brands", indented with `.subLink` (no indent at 720px and narrower).
 The Brands link has `end`, because `/app/brands/deals` is nested under `/app/brands` and both links
 would otherwise be highlighted.
+
+## Dashboard page
+
+`DashboardPage` loads `GET /api/dashboard` on mount, with "Try again", and shows four Highlights cards:
+
+- "Clients": Active Clients and New Clients (this month).
+- "Brands": Active Brands and New Brands (this month).
+- "Available Revenue": Clients and Talents, one line per currency, never added together.
+- "Pending Payments": not built yet; it only says "Coming soon".
 
 ## Configurations section
 
