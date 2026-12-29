@@ -5,15 +5,14 @@ import { isAmount } from './deals.service.js'
 import {
   listTalentsPaymentMethods,
   missingBrandFields,
+  ownShare,
   pickFields,
   toCents,
 } from './invoices.service.js'
 
-// Talents' 10% of an amount in whole cents, in currency units. "|| 0" turns -0 into 0.
-const ownShare = cents => Math.round(cents / 10) / 100 || 0
-
 // The two readers give rows of the same shape. The streamer, brand, currency and month belong to the
 // source row; the company fields are the brand's current ones. An id narrows the result to one row.
+// Fix fee invoices in the 'our' section are not revenue: only those with a NULL section are read.
 function readFixFeeRows(id) {
   const statement = getDb().prepare(
     `SELECT invoices.id, invoices.created_at, invoices.streamer, invoices.brand, invoices.currency,
@@ -21,7 +20,7 @@ function readFixFeeRows(id) {
      FROM invoices
      JOIN deals ON deals.id = invoices.deal_id
      JOIN brands ON brands.id = deals.brand_id
-     WHERE invoices.source = 'fix_fee'${id === undefined ? '' : ' AND invoices.id = ?'}`,
+     WHERE invoices.source = 'fix_fee' AND invoices.section IS NULL${id === undefined ? '' : ' AND invoices.id = ?'}`,
   )
   const rows = id === undefined ? statement.all() : statement.all(id)
   return rows.map(({ id: source_id, amount, ...row }) => ({

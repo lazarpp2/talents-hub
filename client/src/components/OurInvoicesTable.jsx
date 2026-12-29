@@ -11,7 +11,7 @@ const REVENUE_TYPES = {
   accumulated: 'Revenue',
 }
 
-export default function OurInvoicesTable({ invoices }) {
+export default function OurInvoicesTable({ invoices, onDelete }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -29,24 +29,37 @@ export default function OurInvoicesTable({ invoices }) {
           {invoices.map(invoice => {
             // A client's own invoice has no brand; its streamer is the client.
             const name = invoice.brand ?? invoice.streamer
+            // A Fix Fee proforma (PF-): it has no month, and can be deleted.
+            const proforma = invoice.section === 'our'
+            const page = proforma ? 'fix-fee-invoices' : 'invoices'
             return (
-              <tr key={invoice.id}>
+              <tr key={invoice.number}>
                 <td><span className={styles.truncate} title={name}>{name}</span></td>
                 <td>{invoice.source === 'client_fee' ? 'Client' : 'Brand'}</td>
                 <td>{labelFor(PAYMENT_TYPES, invoice.payment_type)}</td>
-                <td>{formatMonth(invoice.month)}</td>
+                <td>{formatMonth(invoice.month ?? invoice.created_at.slice(0, 7))}</td>
                 <td>{REVENUE_TYPES[invoice.source]}</td>
                 <td>
                   <div className={styles.actions}>
                     <span>{invoice.number}</span>
                     <Link
                       className={styles.iconButton}
-                      to={`/app/our-invoices/invoices/${invoice.id}`}
+                      to={`/app/our-invoices/${page}/${invoice.id}`}
                       aria-label={`View invoice ${invoice.number}`}
                       title={`View invoice ${invoice.number}`}
                     >
                       <FaEye aria-hidden="true" />
                     </Link>
+                    {proforma && (
+                      <button
+                        className={styles.button}
+                        type="button"
+                        onClick={() => onDelete(invoice)}
+                        aria-label={`Delete invoice ${invoice.number}`}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

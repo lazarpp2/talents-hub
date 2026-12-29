@@ -56,6 +56,7 @@ export default function App() {
           <Route path="/invite" element={<InvitePage />} />
           <Route path="/app/invoicing/invoices/:id" element={<ProtectedRoute><ProformaPage /></ProtectedRoute>} />
           <Route path="/app/our-invoices/invoices/:id" element={<ProtectedRoute><OurInvoicePage /></ProtectedRoute>} />
+          <Route path="/app/our-invoices/fix-fee-invoices/:id" element={<ProtectedRoute><ProformaPage backTo="/app/our-invoices/invoices" /></ProtectedRoute>} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsSectionPage />}>
@@ -73,7 +74,7 @@ export default function App() {
             <Route path="reports" element={<ReportsPage />} />
             <Route path="invoicing" element={<InvoicingPage />}>
               <Route index element={<Navigate to="fix-fees" replace />} />
-              <Route path="fix-fees" element={<FixFeesPage />} />
+              <Route path="fix-fees" element={<FixFeesPage key="aff" />} />
               <Route path="month-closure" element={<MonthClosurePage />} />
               <Route path="for-invoices" element={<ForInvoicesPage />} />
               <Route path="invoices" element={<InvoicesPage />} />
@@ -81,6 +82,7 @@ export default function App() {
             <Route path="our-invoices" element={<OurInvoicesPage />}>
               <Route index element={<Navigate to="revenue" replace />} />
               <Route path="revenue" element={<RevenuePage />} />
+              <Route path="fix-fees" element={<FixFeesPage key="our" ours />} />
               <Route path="accumulated" element={<AccumulatedRevenuePage />} />
               <Route path="invoices" element={<OurInvoicesListPage />} />
             </Route>

@@ -19,6 +19,7 @@ const { createClient, validateClient } = await import('../services/clients.servi
 const { createBrand, validateBrand } = await import('../services/brands.service.js')
 const { createDeal, validateDeal } = await import('../services/deals.service.js')
 const { saveBank } = await import('../services/paymentDetails.service.js')
+const { createPaymentMethod } = await import('../services/clientPaymentMethods.service.js')
 
 const CLIENT = {
   username: 'ninja',
@@ -40,6 +41,13 @@ const BRAND = {
   company_name: 'Acme Ltd',
   company_address: '1 Main Street, Valletta',
   tax_id: 'MT12345678',
+}
+
+const BANK = {
+  company: 'Tyler Ltd',
+  iban: 'GB82WEST12345698765432',
+  address: '3 High Street, London',
+  tax_id: 'GB999',
 }
 
 const TALENTS_BANK = {
@@ -121,7 +129,8 @@ const newDeal = (client, brand, overrides = {}) =>
     validateDeal({
       client_id: client.id,
       brand_id: brand.id,
-      payment_recipient: 'talents',
+      payment_recipient: 'streamer',
+      payment_method_id: createPaymentMethod(client.id, 'bank', BANK).id,
       fix_fee: 1000,
       ...overrides,
     }).value,

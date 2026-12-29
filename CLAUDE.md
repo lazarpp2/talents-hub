@@ -8,7 +8,8 @@ signed-in area, with a dashboard of highlight cards (client and brand counts, av
 profiles (details and payment details), a Brands page, a Deals page, a Reports page (affiliate figures per deal, read live from
 iGsuite), an AFF Invoicing section (Fix Fees balances, month closure, the closed amounts for invoice
 and the proforma invoices generated), an Our Invoices section (Talents' own 10% from Fix Fee invoices
-and closed months, with an invoice per row, payments requested from clients, an Accumulated Revenue
+and closed months, with an invoice per row, payments requested from clients, a Fix Fees tab for deals
+paid to Talents, an Accumulated Revenue
 tab that totals chosen rows per brand, and an Invoices tab listing every Talents invoice) and an admin-only Configurations section (Managers, Aff
 Systems, where Aff Platforms are added, and Payment Details, the business's own crypto and bank
 details). The wider product is not defined yet.

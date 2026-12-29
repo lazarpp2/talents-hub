@@ -15,7 +15,9 @@ export default function InvoicesPage() {
   const load = useCallback(async () => {
     setError('')
     try {
-      setInvoices(await request('/api/invoices'))
+      const all = await request('/api/invoices')
+      // Those in section 'our' are listed in Our Invoices.
+      setInvoices(all.filter(invoice => invoice.section !== 'our'))
     } catch (err) {
       setError(err.message)
     }

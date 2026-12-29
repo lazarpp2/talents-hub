@@ -23,7 +23,7 @@
 - `server/services/dashboard.service.js`: `getHighlights`, the dashboard's counts and available revenue.
 - `server/routes/dashboard.routes.js`: the `/api/dashboard` and `/api/dashboard/comparison` routes, behind `requireAuth`.
 - `server/services/comparison.service.js`: `comparisonPeriods` and `getComparison`, this month's FTDs and deposits against last month's.
-- `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
+- `server/services/invoices.service.js`: `listFixFees`, `ownShare`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
 - `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
@@ -305,9 +305,15 @@ A generated proforma, for a fix fee or a closed month.
 | `created_at` | `TEXT DEFAULT (datetime('now'))` | UTC |
 | `month_closure_id` | `INTEGER REFERENCES month_closures(id)` | Indexed. Set for `month_closure`, else `NULL` |
 | `month` | `TEXT` | `YYYY-MM`, copied from the closed month. `NULL` for `fix_fee` |
+| `section` | `TEXT` | `our` (listed under Our Invoices) or `NULL` (AFF Invoicing). See below |
 
-`getDb()` adds `month_closure_id` and `month` with `ALTER TABLE`; they are not in the
+`getDb()` adds `month_closure_id`, `month` and `section` with `ALTER TABLE`; they are not in the
 `CREATE TABLE` statement.
+
+`section` is `our` for a `fix_fee` invoice when the deal's `payment_recipient` and the invoice's
+`receiver` are both `talents`, else `NULL`. A `month_closure` invoice is always `NULL`. It is set on
+the server (a `section` in the body is ignored) and stored, so editing the deal later never moves an
+issued invoice. Rows from before the column are `NULL` and are not backfilled.
 
 A `month_closure` invoice copies `streamer`, `brand` and `currency` from the closed month, and the
 company fields from the brand as they are now. A brand that has since lost its currency does not block
@@ -318,7 +324,7 @@ the streamer or the payment details never change an issued document. Never read 
 
 There is no `ON DELETE` clause on `deal_id`: the database refuses to delete a deal that has invoices.
 
-`toPublicInvoice(row)` gives `{ id, number, source, deal_id, month_closure_id, month, streamer, brand, receiver, payment_type,
+`toPublicInvoice(row)` gives `{ id, number, source, section, deal_id, month_closure_id, month, streamer, brand, receiver, payment_type,
 amount, currency, created_at }`, never the payment details, and `null` for no row. `number` is `PF-`
 and the id padded to 5 digits (`PF-00001`); it is not stored. Only `getInvoice(id)` adds
 `company_name`, `company_address`, `tax_id` and `payment_details`. Never log the payment details or
@@ -405,7 +411,7 @@ of the brand's accumulated total, or to a client, for a requested payment.
 live. The company fields are the brand's when the invoice is generated. A `client_fee` invoice stores
 `''` in `brand` and the company columns, because their `NOT NULL` cannot be relaxed.
 
-The revenue rows are every `fix_fee` invoice (one row per generated invoice, so a fix fee invoiced in
+The revenue rows are every `fix_fee` invoice whose `section` is `NULL` (one row per generated invoice, so a fix fee invoiced in
 parts gives several) and every closed month. `month_closure` AFF invoices are not revenue rows. The
 amount is 10% of the invoice's amount, or of `profit` plus `correction`, taken in whole cents and
 rounded to the cent. It is always worked out on the server. A row with 0 or less is listed but cannot
@@ -608,9 +614,9 @@ Every API response is `{ data, error }`.
 | `PUT /api/deals/:id` deal fields | 200 `data:` the updated deal, without `api_token`. Replaces every field: an optional one left out is cleared, `api_token` included | 401; 400 as for `POST`, checked before the id is looked up; 404 `Deal not found`; 409 `This deal has invoices, so its client and brand cannot be changed.`, `This deal has closed months, so its client and brand cannot be changed.` or `Fix Fee cannot be lower than the amount already invoiced (<amount>).` (a `null` `fix_fee` counts as 0; lowering it to exactly the invoiced total is allowed) |
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` or `This deal has closed months and cannot be deleted.` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
-| `GET /api/dashboard` | 200 `data: { clients: { active, new }, brands: { active, new }, available_revenue: { clients, talents } }`, with `clients` and `talents` lists of `{ currency, amount }`. `clients.active` counts status `client`; `clients.new` is clients of any status created this month. `brands.active` is brands with at least one deal; `brands.new` is brands created this month, with or without a deal. `available_revenue.clients` adds `fix_fee` from the Fix Fees rows and `remaining` from the closed months; `available_revenue.talents` adds `amount` from the Revenue rows and the Accumulated totals. One total per currency (never added together), sorted by name with `null` last, `[]` with no rows. Months are UTC | 401 |
+| `GET /api/dashboard` | 200 `data: { clients: { active, new }, brands: { active, new }, available_revenue: { clients, talents } }`, with `clients` and `talents` lists of `{ currency, amount }`. `clients.active` counts status `client`; `clients.new` is clients of any status created this month. `brands.active` is brands with at least one deal; `brands.new` is brands created this month, with or without a deal. `available_revenue.clients` adds `fix_fee` from the Fix Fees rows (every fix fee, whoever receives it) and `remaining` from the closed months; `available_revenue.talents` adds `amount` from the Revenue rows and the Accumulated totals. One total per currency (never added together), sorted by name with `null` last, `[]` with no rows. Months are UTC | 401 |
 | `GET /api/dashboard/comparison` | 200 `data: { this_month, last_month, ftd, deposits, not_connected }` (see Monthly comparison), with the two periods as `{ start, end }` and `not_connected` a number of deals, sent with `Cache-Control: no-store`. No parameters. An iGsuite failure is in a row's `left_out`, so still 200 | 401 |
-| `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
+| `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, talents_share, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `talents_share` is 10% of `fix_fee`, rounded to the cent. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
 | `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
 | `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |
 | `POST /api/invoices/month-closures` `{ month_closure_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, as for `fix-fees` | 401; 400 `Choose a closed month`, `Closed month not found`, `This closed month has no amount to invoice`, or the message for the first problem as for `fix-fees` |
@@ -619,7 +625,7 @@ Every API response is `{ data, error }`.
 | `DELETE /api/invoices/:id` | 200 `data: { id }`, with `id` a number. Permanent. The amount returns to the deal's fix fee balance or to the closed month's balance | 401; 404 `Invoice not found`; 409 `This invoice is part of Our Invoices and cannot be deleted.` |
 | `GET /api/our-invoices` | 200 `data:` every invoice of ours, to brands and to clients, newest first, without payment details | 401 |
 | `POST /api/our-invoices/clients` `{ client_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. A `currency` in the body is ignored | 401; 400 `Choose a client`, `Choose Crypto or Bank`, `The Talents payment details are not filled in` or `Amount must be more than 0, with up to 2 decimals`; 404 `Client not found` |
-| `GET /api/our-invoices/revenue` | 200 `data:` the revenue rows (see `our_invoices`): every `fix_fee` invoice and every closed month not waiting in Accumulated Revenue, newest month first: `{ source, source_id, streamer, brand, month, amount, currency, missing_brand_fields, our_invoice, created_at }` | 401 |
+| `GET /api/our-invoices/revenue` | 200 `data:` the revenue rows (see `our_invoices`): every `fix_fee` invoice with a `NULL` `section` and every closed month not waiting in Accumulated Revenue, newest month first: `{ source, source_id, streamer, brand, month, amount, currency, missing_brand_fields, our_invoice, created_at }` | 401 |
 | `POST /api/our-invoices` `{ source, source_id, payment_type }` | 201 `data:` the new invoice, without payment details. An `amount` in the body is ignored | 401; 400 `Choose a revenue row`, `This row has no amount to invoice`, `Add these to the brand first: <fields>`, `Choose Crypto or Bank` or `The Talents payment details are not filled in`; 404 `Revenue row not found`; 409 `An invoice has already been generated for this row.` or `This row is already in Accumulated Revenue.` |
 | `GET /api/our-invoices/accumulated` | 200 `data:` the totals not yet invoiced (see `accumulated_revenue`): `{ brand_id, brand, currency, amount, missing_brand_fields }` | 401 |
 | `POST /api/our-invoices/accumulated` `{ brand_id, currency, amount, payment_type }` | 201 `data:` the new invoice, without payment details | 401; 400 `Choose a brand`, `Add these to the brand first: <fields>`, `Choose Crypto or Bank` or `The Talents payment details are not filled in`; 404 `Nothing is accumulated for this brand`; 409 `The accumulated amount has changed. Refresh the page.` |

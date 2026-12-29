@@ -53,6 +53,7 @@ function addInvoiceColumns(database) {
     )
   }
   if (!existing.has('month')) database.exec('ALTER TABLE invoices ADD COLUMN month TEXT')
+  if (!existing.has('section')) database.exec('ALTER TABLE invoices ADD COLUMN section TEXT')
   database.exec(
     'CREATE INDEX IF NOT EXISTS idx_invoices_month_closure ON invoices(month_closure_id)',
   )

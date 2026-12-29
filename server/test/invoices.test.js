@@ -50,7 +50,7 @@ const { app } = await import('../app.js')
 const { getDb } = await import('../db/database.js')
 const { createClient, updateClient, validateClient } = await import('../services/clients.service.js')
 const { createBrand, updateBrand, validateBrand } = await import('../services/brands.service.js')
-const { createDeal, validateDeal } = await import('../services/deals.service.js')
+const { createDeal, updateDeal, validateDeal } = await import('../services/deals.service.js')
 const { createPaymentMethod, deletePaymentMethod } = await import(
   '../services/clientPaymentMethods.service.js'
 )
@@ -253,6 +253,7 @@ test('the fix fee list holds only deals with a fix fee, newest first', async () 
     brand: BRAND.brand,
     currency: 'EUR',
     fix_fee: 0.5,
+    talents_share: 0.05,
     invoiced: 0,
     balance: 0.5,
     payment_recipient: 'streamer',
@@ -260,6 +261,50 @@ test('the fix fee list holds only deals with a fix fee, newest first', async () 
     missing_brand_fields: [],
     created_at: second.created_at,
   })
+})
+
+test("talents_share is 10% of the fix fee, rounded to the cent", async () => {
+  const deal = newDeal({ fix_fee: 1234.56 })
+  assert.equal((await listedDeal(deal)).talents_share, 123.46)
+})
+
+test("section is 'our' only for a talents deal with a talents receiver", async () => {
+  const own = newDeal()
+  const streamers = newDeal({ payment_recipient: 'streamer', payment_method_id: bankMethod.id })
+  const toStreamer = { receiver: 'streamer', payment_method_id: bankMethod.id }
+  for (const [body, section] of [
+    [talentsBody(own), 'our'],
+    [talentsBody(own, { section: null }), 'our'],
+    [talentsBody(own, toStreamer), null],
+    [talentsBody(own, { ...toStreamer, section: 'our' }), null],
+    [talentsBody(streamers), null],
+    [talentsBody(streamers, { section: 'our' }), null],
+  ]) {
+    const res = await post(body)
+    assert.equal(res.status, 201, res.body.error)
+    assert.equal(res.body.data.section, section, JSON.stringify(body))
+  }
+
+  const closed = await postClosure(closureBody(addClosure(own), { section: 'our' }))
+  assert.equal(closed.status, 201, closed.body.error)
+  assert.equal(closed.body.data.section, null)
+})
+
+test("editing the deal's payment recipient leaves an issued invoice's section", async () => {
+  const deal = newDeal()
+  const { data } = (await post(talentsBody(deal))).body
+  updateDeal(
+    deal.id,
+    validateDeal({
+      client_id: client.id,
+      brand_id: brand.id,
+      payment_recipient: 'streamer',
+      payment_method_id: bankMethod.id,
+      fix_fee: 1000,
+    }).value,
+  )
+  assert.equal((await listedDeal(deal)).payment_recipient, 'streamer')
+  assert.equal((await call('GET', `/${data.id}`)).body.data.section, 'our')
 })
 
 test('partial invoices reduce the balance to exactly 0', async () => {
@@ -356,6 +401,7 @@ test('each receiver and payment type stores its own fields', async () => {
     assert.deepEqual(fields, {
       number: `PF-${String(id).padStart(5, '0')}`,
       source: 'fix_fee',
+      section: receiver === 'talents' ? 'our' : null,
       deal_id: deal.id,
       month_closure_id: null,
       month: null,
@@ -511,7 +557,7 @@ const closureRow = async id => {
 }
 
 test('the migration keeps the existing invoice and adds the closure columns', () => {
-  assert.deepEqual(migratedRows, [{ ...oldRow, month_closure_id: null, month: null }])
+  assert.deepEqual(migratedRows, [{ ...oldRow, month_closure_id: null, month: null, section: null }])
   const indexes = getDb().pragma('index_list(invoices)').map(index => index.name)
   assert.ok(indexes.includes('idx_invoices_month_closure'))
 })
@@ -541,6 +587,7 @@ test("a closure invoice stores the closed month's data for both receivers", asyn
       const { id: invoiceId, number, created_at, ...fields } = res.body.data
       assert.deepEqual(fields, {
         source: 'month_closure',
+        section: null,
         deal_id: deal.id,
         month_closure_id: id,
         month: '2026-11',

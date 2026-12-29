@@ -21,6 +21,9 @@ const BRAND_FIELDS = [
 // Money is added and compared in whole cents, so 0.1 + 0.2 is exactly 0.3.
 export const toCents = value => Math.round(value * 100)
 
+// Talents' 10% of an amount in whole cents, in currency units. "|| 0" turns -0 into 0.
+export const ownShare = cents => Math.round(cents / 10) / 100 || 0
+
 export const pickFields = (type, source) =>
   Object.fromEntries(PAYMENT_FIELDS[type].map(field => [field, source[field]]))
 
@@ -77,6 +80,7 @@ export function listFixFees() {
         brand: deal.brand,
         currency: deal.currency,
         fix_fee: deal.fix_fee,
+        talents_share: ownShare(toCents(deal.fix_fee)),
         invoiced,
         balance: fixFeeBalance(deal, invoiced),
         payment_recipient: deal.payment_recipient,
@@ -104,6 +108,7 @@ export function toPublicInvoice(row) {
     id: row.id,
     number: `PF-${String(row.id).padStart(5, '0')}`,
     source: row.source,
+    section: row.section,
     deal_id: row.deal_id,
     month_closure_id: row.month_closure_id,
     month: row.month,
@@ -173,9 +178,17 @@ function buildInvoice(input, deal, { source, balance, month_closure_id, month })
     return { error: 'Invoice Amount cannot be more than the available amount' }
   }
 
+  // 'our' lists the invoice under Our Invoices. It is stored, so editing the deal later never moves
+  // an issued invoice.
+  const section =
+    source === 'fix_fee' && deal.payment_recipient === 'talents' && receiver === 'talents'
+      ? 'our'
+      : null
+
   return {
     value: {
       source,
+      section,
       deal_id: deal.id,
       month_closure_id,
       month,
@@ -244,10 +257,10 @@ export function createInvoice(value) {
   const info = getDb()
     .prepare(
       `INSERT INTO invoices (
-         source, deal_id, month_closure_id, month, streamer, brand, company_name, company_address, tax_id, receiver,
+         source, section, deal_id, month_closure_id, month, streamer, brand, company_name, company_address, tax_id, receiver,
          payment_type, payment_details, amount, currency
        ) VALUES (
-         @source, @deal_id, @month_closure_id, @month, @streamer, @brand, @company_name, @company_address, @tax_id, @receiver,
+         @source, @section, @deal_id, @month_closure_id, @month, @streamer, @brand, @company_name, @company_address, @tax_id, @receiver,
          @payment_type, @payment_details, @amount, @currency
        )`,
     )

@@ -24,12 +24,14 @@ function ignoreRepeatClick(e) {
 
 // Generates a proforma invoice in three steps. The parent mounts this only while it is open.
 // item is the row being invoiced: a fix fee or a closed month. The invoice is posted to path, with
-// the reference fields saying what is invoiced. subtitle is the text under the title.
+// the reference fields saying what is invoiced. subtitle is the text under the title. receivers,
+// if given, lists the PAYMENT_RECIPIENTS values that may be chosen.
 export default function GenerateInvoiceDialog({
   item,
   path,
   reference,
   subtitle,
+  receivers,
   onClose,
   onSaved,
   onCreated,
@@ -154,7 +156,7 @@ export default function GenerateInvoiceDialog({
     return (
       <fieldset className={styles.options}>
         <legend>Receiver *</legend>
-        {RECEIVERS.map((option, index) => (
+        {RECEIVERS.filter(option => !receivers || receivers.includes(option.value)).map((option, index) => (
           <label key={option.value} className={styles.option}>
             <input
               type="radio"

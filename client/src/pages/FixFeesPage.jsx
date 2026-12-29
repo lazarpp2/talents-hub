@@ -5,7 +5,8 @@ import GenerateInvoiceDialog from '../components/GenerateInvoiceDialog.jsx'
 import { request } from '../lib/api.js'
 import styles from './InvoicingTabPage.module.css'
 
-export default function FixFeesPage() {
+// Fix Fees of AFF Invoicing, or with ours those of Our Invoices: the deals that pay Talents.
+export default function FixFeesPage({ ours = false }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   // The row an invoice is being generated for, or null.
@@ -15,11 +16,12 @@ export default function FixFeesPage() {
   const load = useCallback(async () => {
     setError('')
     try {
-      setRows(await request('/api/invoices/fix-fees'))
+      const all = await request('/api/invoices/fix-fees')
+      setRows(all.filter(row => (row.payment_recipient === 'talents') === ours))
     } catch (err) {
       setError(err.message)
     }
-  }, [])
+  }, [ours])
 
   useEffect(() => {
     document.title = 'Talents Hub — Fix Fees'
@@ -37,9 +39,13 @@ export default function FixFeesPage() {
     }
     if (!rows) return <p className={styles.muted}>Loading fix fees…</p>
     if (rows.length === 0) {
-      return <p className={styles.muted}>No deals with a Fix Fee yet.</p>
+      return (
+        <p className={styles.muted}>
+          No deals with a Fix Fee paid to {ours ? 'Talents' : 'the streamer'} yet.
+        </p>
+      )
     }
-    return <FixFeesTable rows={rows} onGenerate={setGenerating} />
+    return <FixFeesTable rows={rows} showShare={ours} onGenerate={setGenerating} />
   }
 
   return (
@@ -58,11 +64,12 @@ export default function FixFeesPage() {
           key={generating.deal_id}
           item={generating}
           path="/api/invoices/fix-fees"
+          receivers={ours ? ['talents'] : undefined}
           reference={{ deal_id: generating.deal_id }}
           subtitle={`${generating.streamer} · ${generating.brand}`}
           onClose={() => setGenerating(null)}
           onSaved={load}
-          onCreated={() => navigate('/app/invoicing/invoices')}
+          onCreated={() => navigate(ours ? '/app/our-invoices/invoices' : '/app/invoicing/invoices')}
         />
       )}
     </div>

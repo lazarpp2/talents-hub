@@ -21,6 +21,7 @@ const { createClient, validateClient } = await import('../services/clients.servi
 const { createBrand, updateBrand, validateBrand } = await import('../services/brands.service.js')
 const { createDeal, validateDeal } = await import('../services/deals.service.js')
 const { saveBank, saveCrypto } = await import('../services/paymentDetails.service.js')
+const { createPaymentMethod } = await import('../services/clientPaymentMethods.service.js')
 
 const CLIENT = {
   username: 'ninja',
@@ -44,6 +45,13 @@ const BRAND = {
   tax_id: 'MT12345678',
 }
 
+const BANK = {
+  company: 'Tyler Ltd',
+  iban: 'GB82WEST12345698765432',
+  address: '3 High Street, London',
+  tax_id: 'GB999',
+}
+
 const TALENTS_CRYPTO = { currency: 'BTC', wallet: 'bc1qTalents', network: 'Bitcoin' }
 const TALENTS_BANK = {
   company: 'Talents Ltd',
@@ -58,6 +66,7 @@ let adminCookie
 let managerCookie
 let client
 let brand
+let bankMethod
 
 const sessionFor = (email, role) => {
   const { lastInsertRowid } = getDb()
@@ -74,6 +83,7 @@ before(async () => {
   managerCookie = sessionFor('manager@example.com', 'manager')
   client = createClient(validateClient(CLIENT).value)
   brand = createBrand(validateBrand(BRAND).value)
+  bankMethod = createPaymentMethod(client.id, 'bank', BANK)
   await new Promise((resolve, reject) => {
     server = app.listen(0, '127.0.0.1', error => (error ? reject(error) : resolve()))
   })
@@ -113,7 +123,8 @@ const newDeal = (overrides = {}) =>
     validateDeal({
       client_id: client.id,
       brand_id: brand.id,
-      payment_recipient: 'talents',
+      payment_recipient: 'streamer',
+      payment_method_id: bankMethod.id,
       fix_fee: 1000,
       ...overrides,
     }).value,
@@ -783,6 +794,28 @@ test('a client with a client invoice can be deleted, and the invoice stays', asy
   assert.equal(row.id, data.id)
   assert.equal(row.client_id, null)
   assert.equal(row.streamer, 'Shroud')
+})
+
+test("a talents deal's fix fee invoice is not a revenue row, and can be deleted", async () => {
+  const invoice = await fixFeeInvoice(newDeal({ payment_recipient: 'talents' }), 100)
+  assert.equal(invoice.section, 'our')
+  assert.deepEqual(await revenue(), [])
+  await assertRejected(
+    { source: 'fix_fee', source_id: invoice.id, payment_type: 'bank' },
+    404,
+    'Revenue row not found',
+  )
+  await assertNotAccumulated('fix_fee', invoice.id, 404, 'Revenue row not found')
+  assert.equal((await call('DELETE', `/invoices/${invoice.id}`)).status, 200)
+})
+
+test('an older invoice on a talents deal, with no section, is still a revenue row', async () => {
+  const invoice = await fixFeeInvoice(newDeal({ payment_recipient: 'talents' }), 100)
+  getDb().prepare('UPDATE invoices SET section = NULL WHERE id = ?').run(invoice.id)
+  assert.deepEqual(
+    (await revenue()).map(row => [row.source, row.source_id, row.amount]),
+    [['fix_fee', invoice.id, 10]],
+  )
 })
 
 // getDb() keeps the one database it opened, so the old table is opened in a process of its own.
