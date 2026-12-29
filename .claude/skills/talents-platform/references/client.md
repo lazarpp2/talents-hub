@@ -10,7 +10,7 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/login` | `LoginPage.jsx` | Sign-in for the admin and managers. A signed-in user goes to `/app` |
 | `/set-password` | `SetPasswordPage.jsx` | First-login password. A signed-in user goes to `/app` |
 | `/invite` | `InvitePage.jsx` | Public. A manager accepts an invite link and chooses a password |
-| `/app` | `DashboardPage.jsx` | Dashboard with the Highlights cards. Where sign-in lands |
+| `/app` | `DashboardPage.jsx` | Dashboard with the Highlights cards and the Monthly Comparison tables. Where sign-in lands |
 | `/app/clients` | `ClientsSectionPage.jsx` | Clients tabs |
 | `/app/clients` (index) | `ClientsPage.jsx` | Clients table with filters |
 | `/app/clients/fraud` | `ClientStatusPage.jsx` | Fraud clients with filters |
@@ -64,6 +64,15 @@ would otherwise be highlighted.
 - "Brands": Active Brands and New Brands (this month).
 - "Available Revenue": Clients and Talents, one line per currency, never added together.
 - "Pending Payments": not built yet; it only says "Coming soon".
+
+Below them it renders `<MonthlyComparison />`, which loads on its own: the cards show while the tables
+load, and a failure of one does not hide the other.
+
+| File | What it does |
+|---|---|
+| `components/MonthlyComparison.jsx` | No props. The "Monthly Comparison" section: loads `GET /api/dashboard/comparison` (live from iGsuite, it can take about 25 seconds) on mount, with "Try again", and ignores an answer that is outdated or arrives after unmount. Shows "FTD Comparison" and "Deposits Comparison" side by side, stacked when narrow, and how many deals without an API connection are not included |
+| `components/ComparisonTable.jsx` | `{ title, rows, thisMonth, lastMonth, formatValue }`: client, this month, last month and difference; `formatValue(value)` gives the text, and a row's `currency` shows once, under the client's name. A rise is green with `+`, a fall red, 0 muted and `null` a dash. `left_out` brands show under the client's name, with the reasons in the tooltip. One row per `client_id` and `currency` |
+| `lib/periods.js` | `formatDayRange({ start, end })`: `1 – 29 Dec`, or `1 Dec` for one day. Both dates are in one month |
 
 ## Configurations section
 
@@ -478,6 +487,7 @@ route guard redirects to `/login`.
 | `--accent` | `#6d8bff` |
 | `--red` | `#ff8080` |
 | `--red-soft` | `rgba(255, 128, 128, 0.12)` |
+| `--green` | `#6fd39a` |
 | `--radius` | `10px` |
 | `--radius-sm` | `6px` |
 

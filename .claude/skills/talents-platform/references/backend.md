@@ -21,7 +21,8 @@
 - `server/services/reports.service.js`: `validatePeriod` and `getReport`, each deal's iGsuite figures.
 - `server/routes/reports.routes.js`: the `/api/reports` route, behind `requireAuth`.
 - `server/services/dashboard.service.js`: `getHighlights`, the dashboard's counts and available revenue.
-- `server/routes/dashboard.routes.js`: the `/api/dashboard` route, behind `requireAuth`.
+- `server/routes/dashboard.routes.js`: the `/api/dashboard` and `/api/dashboard/comparison` routes, behind `requireAuth`.
+- `server/services/comparison.service.js`: `comparisonPeriods` and `getComparison`, this month's FTDs and deposits against last month's.
 - `server/services/invoices.service.js`: `listFixFees`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
@@ -44,6 +45,7 @@
 - `server/test/deals.test.js`: the deals routes, their validation, the `deals` column migration, the client and payment method delete guards and the 409s that protect invoiced deals.
 - `server/test/reports.test.js`: the reports route, with a fake iGsuite in place of `fetch`.
 - `server/test/dashboard.test.js`: the dashboard route, its client and brand counts and its revenue totals.
+- `server/test/comparison.test.js`: the comparison route and its periods, with a fake iGsuite in place of `fetch`.
 - `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee and closed month balances, the snapshot and the `invoices` column migration.
 - `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
 - `server/test/ourInvoices.test.js`: the Our Invoices routes, their validation, the 10% amounts, the snapshot, accumulating, client invoices, the list of all invoices, the `our_invoices` column migration and the AFF invoice delete guard.
@@ -543,6 +545,37 @@ credited twice (`metrics` is unchanged, so two deals with one brand still both s
 An `IgsuiteError` gives its own message. Any other error gives `Could not load the figures.`, and
 only the deal id and the error's name are logged.
 
+## Monthly comparison
+
+`getComparison(now)` in `comparison.service.js` compares each client's FTDs and total deposits
+(`metrics.deposits`, not `ftd_deposits`) this month so far with the same days of last month. It calls
+`getReport` for both periods; nothing is stored.
+
+`comparisonPeriods(now)` gives `{ this_month: { start, end }, last_month: { start, end } }`, in UTC,
+both ends inclusive. This month is the 1st to today; last month is the 1st to the same day number, or
+to its last day if it is shorter.
+
+Deals are read again after the await: one that is gone, is missing from either report, or changed
+client or brand meanwhile is skipped. Each other deal is settled by the first rule that applies:
+
+1. `not_connected` in either period: counted in `not_connected`, in no row.
+2. `counted_in` set in either period: never added up. It is ignored if the owning deal belongs to the
+   same client, else left out with `Counted in the row of <streamer> (<username>).`
+3. `ok` in both periods: both `metrics` are used.
+4. `isBrandMissing` in one period and, in the other, `ok` with `hasOwnBrand`: every metric is `0` in
+   the period where it is missing.
+5. Otherwise left out, with this month's `error`, or last month's if this month's has none.
+
+A deal is therefore in both periods or in neither, so a failed call never looks like a drop.
+
+`ftd` has one row per client, with `currency` `null`. `deposits` has one row per client and brand
+currency, because currencies are never added together. A row is `{ client_id, username, streamer,
+currency, this_month, last_month, difference, left_out: [{ brand, reason }] }`, added up in whole
+cents. A deal whose figure is `null` in either period is left out of that list only, with `iGsuite
+sent no figure.` A row whose deals are all left out has `null` figures, never `0`. Clients of every
+status are listed. Rows are ordered by `this_month` highest first (`null` last), then `last_month`
+highest first, then `streamer`, then `currency` (`null` last).
+
 ## Routes
 
 Every API response is `{ data, error }`.
@@ -576,6 +609,7 @@ Every API response is `{ data, error }`.
 | `DELETE /api/deals/:id` | 200 `data: { id }`, with `id` a number. Permanent | 401; 404 `Deal not found`; 409 `This deal has invoices and cannot be deleted.` or `This deal has closed months and cannot be deleted.` |
 | `GET /api/reports?start&end` (`YYYY-MM-DD`, both inclusive) | 200 `data: { start, end, rows, unassigned }`, sent with `Cache-Control: no-store`. An iGsuite failure is a row's `error`, so still 200, never 401 | 401; 400 `Choose a start and end date` or `The start date must not be after the end date` |
 | `GET /api/dashboard` | 200 `data: { clients: { active, new }, brands: { active, new }, available_revenue: { clients, talents } }`, with `clients` and `talents` lists of `{ currency, amount }`. `clients.active` counts status `client`; `clients.new` is clients of any status created this month. `brands.active` is brands with at least one deal; `brands.new` is brands created this month, with or without a deal. `available_revenue.clients` adds `fix_fee` from the Fix Fees rows and `remaining` from the closed months; `available_revenue.talents` adds `amount` from the Revenue rows and the Accumulated totals. One total per currency (never added together), sorted by name with `null` last, `[]` with no rows. Months are UTC | 401 |
+| `GET /api/dashboard/comparison` | 200 `data: { this_month, last_month, ftd, deposits, not_connected }` (see Monthly comparison), with the two periods as `{ start, end }` and `not_connected` a number of deals, sent with `Cache-Control: no-store`. No parameters. An iGsuite failure is in a row's `left_out`, so still 200 | 401 |
 | `GET /api/invoices/fix-fees` | 200 `data:` every deal with `fix_fee` over 0, newest deal first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, invoiced, balance, payment_recipient, payment_method_id, missing_brand_fields, created_at }`. `missing_brand_fields` names the empty ones of Company Name, Company Address, Tax ID and Currency | 401 |
 | `GET /api/invoices/talents-payment-methods` | 200 `data:` Talents' bank then crypto details, each `{ type, complete, ...fields }`, sent with `Cache-Control: no-store` | 401 |
 | `POST /api/invoices/fix-fees` `{ deal_id, receiver, payment_method_id, payment_type, amount }` | 201 `data:` the new invoice, without payment details. `payment_method_id` is for `streamer`, `payment_type` for `talents` | 401; 400 with the message for the first problem |

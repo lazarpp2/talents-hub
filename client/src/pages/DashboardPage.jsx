@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import MonthlyComparison from '../components/MonthlyComparison.jsx'
 import { request } from '../lib/api.js'
 import { formatMoney } from '../lib/invoices.js'
 import styles from './DashboardPage.module.css'
@@ -106,6 +107,7 @@ export default function DashboardPage() {
     <div className={styles.page}>
       <h1 className={styles.title}>Dashboard</h1>
       {renderContent()}
+      <MonthlyComparison />
     </div>
   )
 }

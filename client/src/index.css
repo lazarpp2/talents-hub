@@ -24,6 +24,7 @@ textarea {
   --accent: #6d8bff;
   --red: #ff8080;
   --red-soft: rgba(255, 128, 128, 0.12);
+  --green: #6fd39a;
   --radius: 10px;
   --radius-sm: 6px;
 }

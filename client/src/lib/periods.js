@@ -34,3 +34,12 @@ export function formatMonth(month) {
   const [year, monthNumber] = month.split('-').map(Number)
   return new Date(year, monthNumber - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 }
+
+// { start: '2026-12-01', end: '2026-12-29' } → '1 – 29 Dec'. Both dates are in one month. Built from
+// local parts, as in formatMonth.
+export function formatDayRange({ start, end }) {
+  const [, , startDay] = start.split('-').map(Number)
+  const [year, month, endDay] = end.split('-').map(Number)
+  const last = new Date(year, month - 1, endDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return startDay === endDay ? last : `${startDay} – ${last}`
+}

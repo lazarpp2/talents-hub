@@ -43,6 +43,16 @@ const accountKey = ({ base_url, api_token }) =>
 
 const brandKey = name => String(name ?? '').trim().toLowerCase()
 
+const BRAND_MISSING = 'No iGsuite brand is called'
+
+// The account answered, but has no figures under the deal's brand.
+export const isBrandMissing = row =>
+  row.status === 'error' && row.error.startsWith(BRAND_MISSING)
+
+// iGsuite listed the deal's brand by name.
+export const hasOwnBrand = row =>
+  Boolean(row.casinos?.some(casino => brandKey(casino.name) === brandKey(row.brand)))
+
 // A metric is null only if no row has it.
 function addUp(rows) {
   return Object.fromEntries(
@@ -62,7 +72,7 @@ function chooseMetrics(deal, rows, sharesAccount) {
   if (matching.length) return { metrics: addUp(matching) }
   if (rows.length === 1 && !sharesAccount) return { metrics: rows[0].metrics }
   const names = [...new Set(rows.map(row => String(row.brandName ?? '').trim()))].join(', ')
-  return { error: `No iGsuite brand is called "${deal.brand}". This account has: ${names}.` }
+  return { error: `${BRAND_MISSING} "${deal.brand}". This account has: ${names}.` }
 }
 
 // One { name, metrics } for each iGsuite brand in the rows.
