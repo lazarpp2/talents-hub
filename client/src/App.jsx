@@ -31,6 +31,8 @@ import OurInvoicePage from './pages/OurInvoicePage.jsx'
 import OurInvoicesListPage from './pages/OurInvoicesListPage.jsx'
 import OurInvoicesPage from './pages/OurInvoicesPage.jsx'
 import PaymentDetailsPage from './pages/PaymentDetailsPage.jsx'
+import PaymentsPage from './pages/PaymentsPage.jsx'
+import PaymentsSectionPage from './pages/PaymentsSectionPage.jsx'
 import ProformaPage from './pages/ProformaPage.jsx'
 import ReportsPage from './pages/ReportsPage.jsx'
 import RevenueMonthClosurePage from './pages/RevenueMonthClosurePage.jsx'
@@ -129,6 +131,12 @@ export default function App() {
                   />
                 )}
               />
+            </Route>
+            <Route path="payments" element={<PaymentsSectionPage />}>
+              <Route index element={<Navigate to="invoices" replace />} />
+              <Route path="invoices" element={<PaymentsPage key="generated" status="generated" />} />
+              <Route path="sent" element={<PaymentsPage key="sent" status="sent" />} />
+              <Route path="received" element={<PaymentsPage key="received" status="received" />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

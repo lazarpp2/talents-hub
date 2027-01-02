@@ -172,8 +172,11 @@ test('every route needs a session', async () => {
     ['GET', ACCUMULATED],
     ['POST', GROUP_INVOICE],
     ['GET', '/api/deal-invoices/1'],
+    ['GET', '/api/deal-invoices'],
+    ['PUT', '/api/deal-invoices/1/status'],
+    ['DELETE', '/api/deal-invoices/1'],
   ]) {
-    const res = await call(method, url, method === 'POST' ? {} : undefined, null)
+    const res = await call(method, url, ['POST', 'PUT'].includes(method) ? {} : undefined, null)
     assert.equal(res.status, 401, `${method} ${url}`)
   }
 })
@@ -364,4 +367,70 @@ test('a deal used in the new flow cannot be deleted, moved or lowered below what
   assert.equal(raised.status, 200, raised.text)
   await post(ACCUMULATE, { deal_id: id })
   assert.deepEqual(await balances(), [[100, 1100, 0]])
+})
+
+const PAYMENTS = '/api/deal-invoices'
+
+const move = (id, from, to) => call('PUT', `${PAYMENTS}/${id}/status`, { from, to })
+const remove = id => call('DELETE', `${PAYMENTS}/${id}`)
+
+test('Payments lists the new invoices, newest first, and moves them one step at a time', async () => {
+  const id = addDeal()
+  const one = await post(INVOICE, talentsInvoice(id, 100))
+  await post(ACCUMULATE, { deal_id: id })
+  const group = await post(GROUP_INVOICE, talentsGroup(50))
+
+  const res = await call('GET', PAYMENTS)
+  assert.deepEqual(
+    res.body.data.map(row => [row.id, row.grouped, row.status, row.username]),
+    [
+      [group.id, true, 'generated', null],
+      [one.id, false, 'generated', 'ninja'],
+    ],
+  )
+  assert.ok(!res.text.includes('payment_details'))
+
+  assert.equal((await move(one.id, 'generated', 'received')).status, 400)
+  assert.deepEqual((await move(one.id, 'generated', 'sent')).body, { data: { id: one.id }, error: null })
+  assert.equal((await move(one.id, 'generated', 'sent')).status, 409)
+  assert.equal((await move(one.id, 'sent', 'received')).status, 200)
+  assert.equal((await move(999999, 'generated', 'sent')).status, 404)
+})
+
+test('deleting a Generated or Sent invoice returns its amount, and a Received one stays', async () => {
+  const id = addDeal()
+  const generated = await post(INVOICE, talentsInvoice(id, 100))
+  const sent = await post(INVOICE, talentsInvoice(id, 200))
+  const received = await post(INVOICE, talentsInvoice(id, 300))
+  await move(sent.id, 'generated', 'sent')
+  await move(received.id, 'generated', 'sent')
+  await move(received.id, 'sent', 'received')
+
+  assert.equal((await remove(received.id)).status, 409)
+  assert.equal((await remove(generated.id)).status, 200)
+  assert.equal((await remove(sent.id)).status, 200)
+  assert.deepEqual(await balances(), [[300, 0, 700]])
+  assert.equal((await remove(sent.id)).status, 404)
+})
+
+test('deleting an invoice of a settled group reopens the group, joined with what came later', async () => {
+  const deal = addDeal({ fix_fee: 1000 })
+  await post(ACCUMULATE, { deal_id: deal })
+  const part = await post(GROUP_INVOICE, talentsGroup(400))
+  const rest = await post(GROUP_INVOICE, talentsGroup(600))
+  assert.deepEqual(await get(ACCUMULATED), [])
+
+  addDeal({ client: second, fix_fee: 50 })
+  await post(ACCUMULATE, { deal_id: (await get(DEALS))[0].deal_id })
+
+  // The first part, not the invoice that settled the group.
+  assert.equal((await remove(part.id)).status, 200)
+  const [open] = await get(ACCUMULATED)
+  assert.deepEqual([open.amount, open.balance], [1050, 450])
+
+  // The remaining invoice still counts, and the group settles again at 0.
+  await post(GROUP_INVOICE, talentsGroup(450))
+  assert.deepEqual(await get(ACCUMULATED), [])
+  assert.equal((await remove(rest.id)).status, 200)
+  assert.deepEqual((await get(ACCUMULATED)).map(row => row.balance), [600])
 })

@@ -8,7 +8,7 @@ const MOVES = [
   ['sent', 'generated'],
 ]
 
-// `table` is 'invoices' or 'our_invoices', always a literal from our own code, never from a request,
+// `table` is 'invoices', 'our_invoices' or 'deal_invoices', always a literal from our own code, never from a request,
 // so it is safe to put in the SQL. `body.from` is the status the user saw. This runs synchronously,
 // so two requests cannot interleave: put no await in it.
 export function changeInvoiceStatus(table, id, body) {

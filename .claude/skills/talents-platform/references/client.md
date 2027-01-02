@@ -45,6 +45,8 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/fix-fees/new-deals` | `NewDealsPage.jsx` | Every deal with a Fix Fee: invoice it or accumulate its balance |
 | `/app/fix-fees/accumulated` | `DealAccumulatedPage.jsx` | Accumulated Fix Fees per brand, currency and receiver (and client, when the client receives) |
 | `/app/deal-invoices/:id` | `DealInvoicePage.jsx` | One printable proforma of the new flow, without the sidebar |
+| `/app/payments` | `PaymentsSectionPage.jsx` | Payments tabs, for admins and managers. Redirects to `invoices` |
+| `/app/payments/invoices`, `/sent`, `/received` | `PaymentsPage.jsx` | New-flow invoices by status |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
@@ -282,7 +284,7 @@ the row.
 | `components/ForInvoiceTable.jsx` | `{ rows, onGenerate }`: streamer, brand, closed month, amount and balance (negatives in red) and "Generate Invoice +", which calls `onGenerate(row)` and is disabled when the balance is 0 or less ("Nothing to invoice" when the amount is 0 or less, otherwise "Fully invoiced"). Fully invoiced rows stay listed |
 | `components/MonthClosureDialog.jsx` | `{ onClose, onSaved, basePath }`: see below. `basePath` (default `/api/month-closures`) is the prefix of its three requests. Mounted only while open |
 | `components/InvoicesTable.jsx` | `{ invoices, onDelete, onSend }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab), a "Sent" button that calls `onSend(invoice)`, and a "Delete" button that calls `onDelete(invoice)` |
-| `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026`. `REVENUE_TYPES`: the label for each invoice `source` in Our Invoices. `loadInvoices(ours, status)`: the invoices of one section with that status; `ours` false is `GET /api/invoices` without `section` `'our'`, true is `GET /api/our-invoices` plus the `'our'` ones, newest first. `statusPath(invoice)`: its status route, chosen by the `PF-` prefix of `number` |
+| `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026`. `REVENUE_TYPES`: the label for each invoice `source` in Our Invoices. `loadInvoices(ours, status)`: the invoices of one section with that status; `ours` false is `GET /api/invoices` without `section` `'our'`, true is `GET /api/our-invoices` plus the `'our'` ones, newest first. `statusPath(invoice)`: its status route, chosen by the `PF-`, `TH-` or `IN-` prefix of `number` |
 | `components/MoveInvoiceDialog.jsx` | `{ invoice, to, title, confirmLabel, children, onClose, onMoved }`: confirms a status change. Sends `PUT statusPath(invoice)` with `{ from: invoice.status, to }`, then calls `onMoved()` with no arguments; an error, such as a 409 when already moved, shows in the dialog. Cancel is focused first. Uses `ConfirmDeleteDialog.module.css`. Mounted only while open |
 | `components/InvoiceStatusTable.jsx` | `{ invoices, ours, backTo, backLabel, onReceive, onEdit }`: the Sent and Received table of both sections: Brand / Client, Type ("Talents" for `client_fee`, otherwise "Brand"), Payment Option, For Month, Revenue Type, the invoice number with an eye link (passing `{ backTo, backLabel }` as link state), "Received" (only with `onReceive`) and "Edit". Rows are keyed by `number` |
 | `pages/InvoiceStatusPage.jsx` | `{ ours, status }`, `status` `sent` or `received`: both sections' Sent and Received tabs, see below |
@@ -460,8 +462,8 @@ Built beside AFF Invoicing and Our Invoices, which it does not read or change. I
 "Fix Fees" follows "Revenue". `FixFeeSectionPage` has the title, a tab bar
 (`<nav aria-label="Fix Fees">`: "New Deals" and "Accumulated Deals") and an `<Outlet />`, styled with
 `InvoicingPage.module.css`. The tab pages use `InvoicingTabPage.module.css` and their tables
-`InvoicingTable.module.css`. There is no list of the new invoices yet: generating one opens its
-document.
+`InvoicingTable.module.css`. Generating an invoice opens its document; the list of them is in
+Payments.
 
 `NewDealsPage` loads `GET /api/fix-fees/deals` on mount, with a count and "Try again". It opens
 `GenerateInvoiceDialog` with `/api/fix-fees/deals/invoices`, `{ deal_id }`, the row's `receiver` as
@@ -503,6 +505,17 @@ row's `receiver` as the only receiver; "Accumulate +" posts `{ closure_id }` to
 | File | What it does |
 |---|---|
 | `components/RevenueDealsTable.jsx` | `{ rows, onGenerate, onAccumulate, accumulating }`: streamer with username, month, brand, amount, "Talents $", receiver, balance (negatives in red), "Generate Invoice" and "Accumulate +". One label replaces both buttons: "Nothing to invoice" when the amount is 0 or less, otherwise with no balance "Accumulated" (when `accumulated` > 0) or "Fully invoiced" |
+
+## Payments section
+
+Tracks payment of the Revenue and Fix Fees invoices (`deal_invoices`). Its sidebar link follows
+"Fix Fees". `PaymentsPage` (`{ status }`, each route with its own `key`) loads
+`GET /api/deal-invoices` and keeps its status. It moves rows with `MoveInvoiceDialog` and deletes
+with `ConfirmDeleteDialog`, whose text says where the amount returns. `components/PaymentsTable.jsx`
+shows invoice number with an eye link, date, brand, client, type (with "Accumulated" when grouped),
+for month, receiver, payment option and amount, and no "Talents $". A button shows only when its
+handler is passed: Invoices has "Sent" and "Delete"; Sent has "Received", "Edit" (back to Invoices)
+and "Delete"; Received has "Edit" (back to Sent).
 
 ## Managers page
 

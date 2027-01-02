@@ -15,6 +15,7 @@ invoices not yet sent, and Sent and Received tabs) and an admin-only Configurati
 Systems, where Aff Platforms are added, and Payment Details, the business's own crypto and bank
 details). The Revenue (month closure and accumulated deals) and Fix Fees (new and accumulated deals)
 sections are a new flow built beside AFF Invoicing and Our Invoices, which will be retired later.
+A Payments section tracks the new flow's invoices as generated, sent or received.
 The wider product is not defined yet.
 
 ## Start here

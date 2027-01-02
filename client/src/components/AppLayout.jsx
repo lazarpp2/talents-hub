@@ -39,6 +39,7 @@ export default function AppLayout() {
           <NavLink to="/app/our-invoices" className={linkClass}>Our Invoices</NavLink>
           <NavLink to="/app/revenue" className={linkClass}>Revenue</NavLink>
           <NavLink to="/app/fix-fees" className={linkClass}>Fix Fees</NavLink>
+          <NavLink to="/app/payments" className={linkClass}>Payments</NavLink>
         </nav>
         <div className={styles.bottom}>
           {user.role === 'admin' && (

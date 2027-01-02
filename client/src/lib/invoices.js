@@ -27,10 +27,15 @@ export async function loadInvoices(ours, status) {
   return invoices.filter(invoice => invoice.status === status)
 }
 
-// A PF- and a TH- invoice can share an id, so the number says which route to use.
+const STATUS_APIS = {
+  PF: '/api/invoices',
+  TH: '/api/our-invoices',
+  IN: '/api/deal-invoices',
+}
+
+// Invoices of different kinds can share an id, so the number says which route to use.
 export function statusPath(invoice) {
-  const base = invoice.number.startsWith('PF-') ? '/api/invoices' : '/api/our-invoices'
-  return `${base}/${invoice.id}/status`
+  return `${STATUS_APIS[invoice.number.slice(0, 2)]}/${invoice.id}/status`
 }
 
 export function formatMoney(value, currency) {

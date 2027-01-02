@@ -308,7 +308,7 @@ export function getDb() {
       -- An invoice of the new flow, everything it shows copied here. kind is 'fix_fee' or
       -- 'revenue'. A grouped invoice is for an accumulated total: it has no deal_id, and no
       -- client_id either when Talents receives it. settled_by is set on a grouped invoice once its
-      -- group's balance reaches 0. status is for the later Payments section.
+      -- group's balance reaches 0. status is tracked in Payments.
       CREATE TABLE IF NOT EXISTS deal_invoices (
         id              INTEGER PRIMARY KEY AUTOINCREMENT,
         kind            TEXT NOT NULL,

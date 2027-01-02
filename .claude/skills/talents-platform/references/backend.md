@@ -23,7 +23,7 @@
 - `server/services/dashboard.service.js`: `getHighlights`, the dashboard's counts and available revenue.
 - `server/routes/dashboard.routes.js`: the `/api/dashboard` and `/api/dashboard/comparison` routes, behind `requireAuth`.
 - `server/services/comparison.service.js`: `comparisonPeriods` and `getComparison`, this month's FTDs and deposits against last month's.
-- `server/services/invoiceStatus.service.js`: `changeInvoiceStatus`, which moves a row of `invoices` or `our_invoices` between statuses.
+- `server/services/invoiceStatus.service.js`: `changeInvoiceStatus`, which moves a row of `invoices`, `our_invoices` or `deal_invoices` between statuses.
 - `server/services/invoices.service.js`: `listFixFees`, `ownShare`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice`, `moveInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
 - `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `monthTotals`, `listClosures` and `dealHasClosures`. `getClosableMonth` and `closeMonth` take a table, `month_closures` (default) or `revenue_closures`, and throw on any other.
@@ -31,7 +31,7 @@
 - `server/services/dealFlow.service.js`: the new flow's shared code: `spentCents`, `dealUsedInFlow`, `toPublicDealInvoice`, `getDealInvoice`, `toDealInvoiceValue`, `createDealInvoice`, `addAccumulation`, `listAccumulated`, `validateGroupInvoice` and `createGroupInvoice`. It imports from `invoices.service.js`, which must never import it back.
 - `server/services/fixFees.service.js`: `listDealFixFees`, `accumulateFixFee` and `invoiceFixFee`.
 - `server/routes/fixFees.routes.js`: the `/api/fix-fees` routes, all behind `requireAuth`.
-- `server/routes/dealInvoices.routes.js`: the `/api/deal-invoices` route, behind `requireAuth`.
+- `server/routes/dealInvoices.routes.js`: the `/api/deal-invoices` routes (Payments), behind `requireAuth`.
 - `server/services/revenue.service.js`: `listRevenueClosures`, `accumulateRevenue` and `invoiceRevenue`.
 - `server/routes/revenue.routes.js`: the `/api/revenue` routes, all behind `requireAuth`.
 - `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice`, `validateAccumulation`, `createAccumulation`, `listAccumulated`, `validateAccumulatedInvoice`, `createAccumulatedInvoice`, `listOurInvoices`, `validateClientInvoice`, `moveOurInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
@@ -530,7 +530,7 @@ index on `(deal_id, month)`. The Revenue section writes it; month rules are thos
 | `brand_id`, `client_id` | `client_id` is `NULL` only on a grouped Talents invoice |
 | `receiver` | `talents` or `streamer` |
 | `currency`, `streamer`, `brand`, `company_name`, `company_address`, `tax_id`, `month`, `payment_type`, `payment_details`, `amount` | Copied, as in `invoices` |
-| `status` | `generated`, for the later Payments section |
+| `status` | `generated`, `sent` or `received`, moved in Payments |
 | `settled_by` | On a grouped invoice, the id of the invoice that brought its group to 0 |
 | `created_at` | UTC |
 
@@ -592,7 +592,15 @@ All need a session; a manager may use them. `POST` answers 201.
 | `POST /api/fix-fees/deals/invoices` | `{ deal_id, receiver, payment_method_id, payment_type, amount }` | The public deal invoice |
 | `GET /api/fix-fees/accumulated` | | One row per group, by brand, receiver, streamer and currency: `{ brand_id, client_id, receiver, currency, brand, username, streamer, amount, talents_share, balance, payment_method_id, missing_brand_fields, created_at }`. `client_id`, `username` and `streamer` are `null` for Talents |
 | `POST /api/fix-fees/accumulated/invoices` | `{ brand_id, client_id, currency, receiver, payment_method_id, payment_type, amount }` | The public deal invoice |
+| `GET /api/deal-invoices` | | Every invoice of the new flow, newest first: the public deal invoice plus `username` (`null` without a client) |
 | `GET /api/deal-invoices/:id` | | `getDealInvoice`, with `Cache-Control: no-store`; else 404 `Invoice not found` |
+| `PUT /api/deal-invoices/:id/status` | `{ from, to }` | `changeInvoiceStatus`: `{ id }` |
+| `DELETE /api/deal-invoices/:id` | | `deleteDealInvoice`: `{ id }`; 404, or 409 `A received invoice cannot be deleted. Return it to Sent first.` |
+
+**Deleting** (`generated` or `sent` only) removes the row, so its amount returns to the deal, closed
+month or group balance. If the invoice belongs to a settled group (`settled_by` set), every
+accumulation and invoice with that `settled_by` is reopened first; they then total together with
+anything accumulated since. Invoice numbers are not reused.
 
 The public deal invoice is `{ id, number, kind, grouped, status, receiver, payment_type, streamer,
 brand, month, amount, currency, created_at }`. `getDealInvoice` adds `company_name`,

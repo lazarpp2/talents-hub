@@ -66,6 +66,40 @@ export function getDealInvoice(id) {
   }
 }
 
+// For Payments, newest first. username is the client's, null for a Talents group.
+export function listDealInvoices() {
+  return getDb()
+    .prepare(
+      `SELECT deal_invoices.*, clients.username
+       FROM deal_invoices
+       LEFT JOIN clients ON clients.id = deal_invoices.client_id
+       ORDER BY deal_invoices.id DESC`,
+    )
+    .all()
+    .map(row => ({ ...toPublicDealInvoice(row), username: row.username }))
+}
+
+// Balances are sums over the rows that exist, so deleting an invoice gives its amount back to its
+// deal, closed month or group. An invoice of a settled group first reopens the whole group: every
+// accumulation and invoice the same settled_by marked. It runs synchronously: put no await in it.
+export function deleteDealInvoice(id) {
+  const db = getDb()
+  const row = getRow(id)
+  if (!row) return { error: 'Invoice not found', status: 404 }
+  if (row.status === 'received') {
+    return { error: 'A received invoice cannot be deleted. Return it to Sent first.', status: 409 }
+  }
+  db.transaction(() => {
+    if (row.settled_by !== null) {
+      for (const table of ['deal_accumulations', 'deal_invoices']) {
+        db.prepare(`UPDATE ${table} SET settled_by = NULL WHERE settled_by = ?`).run(row.settled_by)
+      }
+    }
+    db.prepare('DELETE FROM deal_invoices WHERE id = ?').run(id)
+  })()
+  return {}
+}
+
 // A deal_invoices value from what buildInvoice made. keys says what the invoice is for.
 export function toDealInvoiceValue(built, keys) {
   const { section, source, deal_id, month_closure_id, ...shown } = built
