@@ -24,18 +24,28 @@ function monthPeriod(month) {
   return { start: `${month}-01`, end }
 }
 
-const findClosure = (dealId, month) =>
+// The old flow's table and the new Revenue section's. A table name goes into SQL as text, so no
+// other is allowed.
+const TABLES = ['month_closures', 'revenue_closures']
+
+function checkTable(table) {
+  if (!TABLES.includes(table)) throw new Error(`Unknown closures table: ${table}`)
+  return table
+}
+
+const findClosure = (dealId, month, table) =>
   getDb()
-    .prepare('SELECT streamer, brand FROM month_closures WHERE deal_id = ? AND month = ?')
+    .prepare(`SELECT streamer, brand FROM ${checkTable(table)} WHERE deal_id = ? AND month = ?`)
     .get(dealId, month)
 
-export async function getClosableMonth(month) {
+export async function getClosableMonth(month, table = 'month_closures') {
+  checkTable(table)
   const report = await getReport(monthPeriod(month))
 
   // Read after the await, so closures and deal changes made while iGsuite answered are seen.
   const closed = new Set(
     getDb()
-      .prepare('SELECT deal_id FROM month_closures WHERE month = ?')
+      .prepare(`SELECT deal_id FROM ${table} WHERE month = ?`)
       .all(month)
       .map(closure => closure.deal_id),
   )
@@ -110,9 +120,9 @@ export function validateClosure(body) {
 }
 
 // Takes the value validateClosure returned, never a raw request body.
-export async function closeMonth({ month, rows }) {
+export async function closeMonth({ month, rows }, table = 'month_closures') {
   // Profits always come from iGsuite, never from the browser.
-  const current = await getClosableMonth(month)
+  const current = await getClosableMonth(month, table)
   const available = new Map(current.rows.map(row => [row.deal_id, row]))
   const unavailable = new Map(current.unavailable.map(row => [row.deal_id, row]))
   const ignored = new Map(current.ignored.map(row => [row.deal_id, row]))
@@ -121,7 +131,7 @@ export async function closeMonth({ month, rows }) {
   // another request in between, so a deal cannot be closed by both.
   const inserts = []
   for (const { deal_id, profit, correction } of rows) {
-    const closure = findClosure(deal_id, month)
+    const closure = findClosure(deal_id, month, table)
     if (closure) {
       return { error: `${closure.streamer} · ${closure.brand} is already closed for this month.` }
     }
@@ -153,7 +163,7 @@ export async function closeMonth({ month, rows }) {
   }
 
   const insert = getDb().prepare(
-    `INSERT INTO month_closures (
+    `INSERT INTO ${table} (
        deal_id, month, streamer, brand, currency, profit, correction, revenue_recipient
      ) VALUES (
        @deal_id, @month, @streamer, @brand, @currency, @profit, @correction,
@@ -166,14 +176,14 @@ export async function closeMonth({ month, rows }) {
 }
 
 // Added up in whole cents. A month has one item per currency: they cannot be added together.
-// months totals every closure, whoever takes the revenue; for_invoice has only the client's.
-export function listClosures() {
-  const months = getDb()
+// Totals every closure, whoever takes the revenue.
+export function monthTotals(table) {
+  return getDb()
     .prepare(
       `SELECT month, currency,
               SUM(CAST(ROUND(profit * 100) AS INTEGER)) AS profit_cents,
               SUM(CAST(ROUND(correction * 100) AS INTEGER)) AS correction_cents
-       FROM month_closures
+       FROM ${checkTable(table)}
        GROUP BY month, currency
        ORDER BY month DESC, currency`,
     )
@@ -185,6 +195,11 @@ export function listClosures() {
       corrections: correction_cents / 100,
       remaining: (profit_cents + correction_cents) / 100,
     }))
+}
+
+// for_invoice has only the closures whose revenue the client takes.
+export function listClosures() {
+  const months = monthTotals('month_closures')
 
   const for_invoice = getDb()
     .prepare(

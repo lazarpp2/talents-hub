@@ -10,6 +10,9 @@ import dashboardRoutes from './routes/dashboard.routes.js'
 import invoicesRoutes from './routes/invoices.routes.js'
 import ourInvoicesRoutes from './routes/ourInvoices.routes.js'
 import monthClosuresRoutes from './routes/monthClosures.routes.js'
+import fixFeesRoutes from './routes/fixFees.routes.js'
+import revenueRoutes from './routes/revenue.routes.js'
+import dealInvoicesRoutes from './routes/dealInvoices.routes.js'
 import managersRoutes from './routes/managers.routes.js'
 import affPlatformsRoutes from './routes/affPlatforms.routes.js'
 import paymentDetailsRoutes from './routes/paymentDetails.routes.js'
@@ -39,6 +42,9 @@ app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/invoices', invoicesRoutes)
 app.use('/api/our-invoices', ourInvoicesRoutes)
 app.use('/api/month-closures', monthClosuresRoutes)
+app.use('/api/fix-fees', fixFeesRoutes)
+app.use('/api/revenue', revenueRoutes)
+app.use('/api/deal-invoices', dealInvoicesRoutes)
 app.use('/api/managers', managersRoutes)
 app.use('/api/aff-platforms', affPlatformsRoutes)
 app.use('/api/payment-details', paymentDetailsRoutes)

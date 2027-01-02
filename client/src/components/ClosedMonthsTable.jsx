@@ -6,7 +6,7 @@ function Amount({ value, currency }) {
   return <td className={value < 0 ? styles.negative : undefined}>{formatMoney(value, currency)}</td>
 }
 
-export default function ClosedMonthsTable({ months }) {
+export default function ClosedMonthsTable({ months, showShare = false }) {
   return (
     <div className={styles.wrapper}>
       <table className={styles.table}>
@@ -16,6 +16,7 @@ export default function ClosedMonthsTable({ months }) {
             <th scope="col">Total Profit Generated</th>
             <th scope="col">Total Corrections</th>
             <th scope="col">Remaining Profit</th>
+            {showShare && <th scope="col">Talents $</th>}
           </tr>
         </thead>
         <tbody>
@@ -25,6 +26,7 @@ export default function ClosedMonthsTable({ months }) {
               <Amount value={row.profit} currency={row.currency} />
               <Amount value={row.corrections} currency={row.currency} />
               <Amount value={row.remaining} currency={row.currency} />
+              {showShare && <Amount value={row.talents_share} currency={row.currency} />}
             </tr>
           ))}
         </tbody>

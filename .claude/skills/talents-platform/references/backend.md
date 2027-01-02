@@ -26,8 +26,14 @@
 - `server/services/invoiceStatus.service.js`: `changeInvoiceStatus`, which moves a row of `invoices` or `our_invoices` between statuses.
 - `server/services/invoices.service.js`: `listFixFees`, `ownShare`, `fixFeeInvoiced`, `closureInvoiced`, `pickFields`, `missingBrandFields`, `dealHasInvoices`, `listTalentsPaymentMethods`, `toPublicInvoice`, `listInvoices`, `getInvoice`, `validateFixFeeInvoice`, `validateClosureInvoice`, `createInvoice`, `moveInvoice` and `deleteInvoice`.
 - `server/routes/invoices.routes.js`: the `/api/invoices` routes, all behind `requireAuth`.
-- `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `listClosures` and `dealHasClosures`.
+- `server/services/monthClosures.service.js`: `closableMonths`, `getClosableMonth`, `validateClosure`, `closeMonth`, `monthTotals`, `listClosures` and `dealHasClosures`. `getClosableMonth` and `closeMonth` take a table, `month_closures` (default) or `revenue_closures`, and throw on any other.
 - `server/routes/monthClosures.routes.js`: the `/api/month-closures` routes, all behind `requireAuth`.
+- `server/services/dealFlow.service.js`: the new flow's shared code: `spentCents`, `dealUsedInFlow`, `toPublicDealInvoice`, `getDealInvoice`, `toDealInvoiceValue`, `createDealInvoice`, `addAccumulation`, `listAccumulated`, `validateGroupInvoice` and `createGroupInvoice`. It imports from `invoices.service.js`, which must never import it back.
+- `server/services/fixFees.service.js`: `listDealFixFees`, `accumulateFixFee` and `invoiceFixFee`.
+- `server/routes/fixFees.routes.js`: the `/api/fix-fees` routes, all behind `requireAuth`.
+- `server/routes/dealInvoices.routes.js`: the `/api/deal-invoices` route, behind `requireAuth`.
+- `server/services/revenue.service.js`: `listRevenueClosures`, `accumulateRevenue` and `invoiceRevenue`.
+- `server/routes/revenue.routes.js`: the `/api/revenue` routes, all behind `requireAuth`.
 - `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice`, `validateAccumulation`, `createAccumulation`, `listAccumulated`, `validateAccumulatedInvoice`, `createAccumulatedInvoice`, `listOurInvoices`, `validateClientInvoice`, `moveOurInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
 - `server/routes/ourInvoices.routes.js`: the `/api/our-invoices` routes, all behind `requireAuth`.
 - `server/services/managers.service.js`: manager queries, `toPublicManager`, `hashInviteToken`, `findInvitedUser` and `validateManager`.
@@ -50,6 +56,8 @@
 - `server/test/invoices.test.js`: the invoices routes, their validation, the fix fee and closed month balances, the snapshot and the `invoices` column migration.
 - `server/test/monthClosures.test.js`: the month closures routes, their validation, the totals, the snapshot and the deal guards, with a fake iGsuite in place of `fetch`.
 - `server/test/ourInvoices.test.js`: the Our Invoices routes, their validation, the 10% and full amounts, the snapshot, accumulating, client invoices, the list of all invoices, the `our_invoices` column migration and the AFF invoice delete guard.
+- `server/test/fixFees.test.js`: the Fix Fees and deal invoice routes, their balances, accumulating, grouped invoices, the deal guards and the separation from the old flow.
+- `server/test/revenue.test.js`: the Revenue routes, months open again beside the old flow, totals and 10%, balances, accumulating, grouped invoices and the deal guards, with a fake iGsuite.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -501,6 +509,100 @@ those of a single row. `createAccumulatedInvoice(value, brandId)` inserts the in
 and currency, from the rows with `our_invoice_id` `NULL`. `brand` and the company fields are the
 brand's current ones, `amount` is summed in whole cents, and the order is by brand name ignoring case,
 then currency.
+
+## New flow: `revenue_closures`, `deal_invoices`, `deal_accumulations`
+
+The Revenue and Fix Fees flow that replaces AFF Invoicing and Our Invoices. It is built beside them:
+the old flow never reads these tables, and the new one ignores the old invoices, so every Fix Fee and
+month starts open. Talents' 10% is shown in lists (`talents_share`) and never in an invoice. There
+are no `CHECK` constraints.
+
+`revenue_closures` has the columns of `month_closures`, `revenue_recipient` included, with a unique
+index on `(deal_id, month)`. The Revenue section writes it; month rules are those of `month_closures`.
+
+| `deal_invoices` column | Notes |
+|---|---|
+| `id` | `AUTOINCREMENT`. The number is `IN-` and the id padded to 5 digits |
+| `kind` | `fix_fee` or `revenue` |
+| `grouped` | `1` for an invoice of an accumulated total |
+| `deal_id` | `NULL` when grouped. Indexed |
+| `closure_id` | A `revenue_closures` id. Indexed |
+| `brand_id`, `client_id` | `client_id` is `NULL` only on a grouped Talents invoice |
+| `receiver` | `talents` or `streamer` |
+| `currency`, `streamer`, `brand`, `company_name`, `company_address`, `tax_id`, `month`, `payment_type`, `payment_details`, `amount` | Copied, as in `invoices` |
+| `status` | `generated`, for the later Payments section |
+| `settled_by` | On a grouped invoice, the id of the invoice that brought its group to 0 |
+| `created_at` | UTC |
+
+| `deal_accumulations` column | Notes |
+|---|---|
+| `id` | |
+| `kind` | `fix_fee` or `revenue` |
+| `deal_id`, `closure_id` | `closure_id` is `NULL` for `fix_fee`. Both indexed |
+| `brand_id`, `client_id` | Always the deal's |
+| `receiver`, `currency`, `streamer`, `amount` | Copied |
+| `source_created_at` | For `fix_fee`, the deal's `created_at`; for `revenue`, the closure's |
+| `settled_by` | The `deal_invoices` id that brought the group to 0, else `NULL` |
+| `created_at` | UTC |
+
+There is no unique index on accumulations: a raised Fix Fee may be accumulated again.
+
+**Balances:** a Fix Fee's balance is `fix_fee` minus its non-grouped `deal_invoices` and all its
+`deal_accumulations` (`spentCents`), in whole cents. A closed month's balance is `profit` plus
+`correction` minus the same two, by `closure_id`. Validation and insert have no `await` between
+them.
+
+**Groups:** accumulated amounts are totalled per `brand_id`, `currency` and `receiver`, and also per
+client when the streamer receives, so all of a brand's Talents amounts are one group. A group's
+`balance` is its open accumulations minus its open grouped invoices. At 0 both get `settled_by`, and
+a later accumulation starts a new total. A grouped invoice names the streamers of the accumulation
+rows and the brand's current name and company fields.
+
+**Deals:** a deal with a row in any of the three tables (`dealUsedInFlow`) cannot be deleted, or
+moved to another client or brand. Its Fix Fee cannot go below the larger of what each flow has spent.
+
+### Revenue routes
+
+All need a session; a manager may use them. `POST` answers 201. A closure's `receiver` is `talents`
+when its `revenue_recipient` is `talents`, else `streamer`.
+
+| Route | Body | Gives |
+|---|---|---|
+| `GET /api/revenue/month-closures` | | `{ months, deals }`. `months` is as in `/api/month-closures`, from `revenue_closures`, plus `talents_share` of `remaining`. `deals` is every closure, newest first: `{ id, deal_id, client_id, username, streamer, brand_id, brand, currency, month, amount, talents_share, receiver, payment_method_id, invoiced, accumulated, balance, missing_brand_fields, created_at }` |
+| `GET /api/revenue/month-closures/months`, `/months/:month` | | As under `/api/month-closures`, against `revenue_closures` |
+| `POST /api/revenue/month-closures` | As `POST /api/month-closures` | Same answers and errors |
+| `POST /api/revenue/month-closures/accumulate` | `{ closure_id }` | Moves the whole balance: `{ closure_id }` |
+| `POST /api/revenue/month-closures/invoices` | `{ closure_id, receiver, payment_method_id, payment_type, amount }` | The public deal invoice, for the gross amount |
+| `GET /api/revenue/accumulated` | | As `/api/fix-fees/accumulated`, for `revenue` |
+| `POST /api/revenue/accumulated/invoices` | As for Fix Fees | The public deal invoice |
+
+Errors, in order. Accumulate: 400 `Choose a closed month`, 404 `Closed month not found`, 400 `This
+closed month has no balance to accumulate`. Invoice: the first two, then 400 `The receiver does not
+match the deal`, `This closed month has no amount to invoice`, then the `buildInvoice` checks.
+Grouped invoice: as for Fix Fees.
+
+### Fix Fees and deal invoice routes
+
+All need a session; a manager may use them. `POST` answers 201.
+
+| Route | Body | Gives |
+|---|---|---|
+| `GET /api/fix-fees/deals` | | Every deal with `fix_fee` over 0, newest first: `{ deal_id, client_id, username, streamer, brand_id, brand, currency, fix_fee, talents_share, receiver, payment_method_id, invoiced, accumulated, balance, missing_brand_fields, created_at }` |
+| `POST /api/fix-fees/deals/accumulate` | `{ deal_id }` | Moves the whole balance: `{ deal_id }` |
+| `POST /api/fix-fees/deals/invoices` | `{ deal_id, receiver, payment_method_id, payment_type, amount }` | The public deal invoice |
+| `GET /api/fix-fees/accumulated` | | One row per group, by brand, receiver, streamer and currency: `{ brand_id, client_id, receiver, currency, brand, username, streamer, amount, talents_share, balance, payment_method_id, missing_brand_fields, created_at }`. `client_id`, `username` and `streamer` are `null` for Talents |
+| `POST /api/fix-fees/accumulated/invoices` | `{ brand_id, client_id, currency, receiver, payment_method_id, payment_type, amount }` | The public deal invoice |
+| `GET /api/deal-invoices/:id` | | `getDealInvoice`, with `Cache-Control: no-store`; else 404 `Invoice not found` |
+
+The public deal invoice is `{ id, number, kind, grouped, status, receiver, payment_type, streamer,
+brand, month, amount, currency, created_at }`. `getDealInvoice` adds `company_name`,
+`company_address`, `tax_id` and `payment_details`.
+
+Errors, in order. Accumulate: 400 `Choose a deal`, 404 `Deal not found`, 400 `This deal has no Fix
+Fee`, `Set who receives the payment on the deal first`, `Add a currency to <brand> first.`, `This
+deal has no balance to accumulate`. Invoice: the first three, then 400 `The receiver does not match
+the deal`, then the `buildInvoice` checks of `invoices`. Grouped invoice: 400 `Choose a brand`, 404
+`Nothing is accumulated for this brand`, then the `buildInvoice` checks.
 
 ## iGsuite
 

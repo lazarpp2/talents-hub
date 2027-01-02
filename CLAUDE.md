@@ -13,7 +13,9 @@ paid to Talents, an Accumulated Revenue
 tab that totals chosen rows per brand, an Invoices tab listing the Talents
 invoices not yet sent, and Sent and Received tabs) and an admin-only Configurations section (Managers, Aff
 Systems, where Aff Platforms are added, and Payment Details, the business's own crypto and bank
-details). The wider product is not defined yet.
+details). The Revenue (month closure and accumulated deals) and Fix Fees (new and accumulated deals)
+sections are a new flow built beside AFF Invoicing and Our Invoices, which will be retired later.
+The wider product is not defined yet.
 
 ## Start here
 

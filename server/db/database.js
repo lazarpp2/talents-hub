@@ -285,7 +285,76 @@ export function getDb() {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_accumulated_revenue_invoice ON accumulated_revenue(invoice_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_accumulated_revenue_closure ON accumulated_revenue(month_closure_id);
-      CREATE INDEX IF NOT EXISTS idx_accumulated_revenue_our_invoice ON accumulated_revenue(our_invoice_id)
+      CREATE INDEX IF NOT EXISTS idx_accumulated_revenue_our_invoice ON accumulated_revenue(our_invoice_id);
+
+      -- The tables below belong to the new Revenue and Fix Fees flow. The old flow never reads them.
+
+      -- month_closures for the new Revenue section, so every month starts open there.
+      CREATE TABLE IF NOT EXISTS revenue_closures (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        deal_id           INTEGER NOT NULL REFERENCES deals(id),
+        month             TEXT NOT NULL,
+        streamer          TEXT NOT NULL,
+        brand             TEXT NOT NULL,
+        currency          TEXT NOT NULL,
+        profit            REAL NOT NULL,
+        correction        REAL NOT NULL DEFAULT 0,
+        revenue_recipient TEXT NOT NULL DEFAULT 'client',
+        created_at        TEXT DEFAULT (datetime('now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_revenue_closures_deal_month
+        ON revenue_closures(deal_id, month);
+
+      -- An invoice of the new flow, everything it shows copied here. kind is 'fix_fee' or
+      -- 'revenue'. A grouped invoice is for an accumulated total: it has no deal_id, and no
+      -- client_id either when Talents receives it. settled_by is set on a grouped invoice once its
+      -- group's balance reaches 0. status is for the later Payments section.
+      CREATE TABLE IF NOT EXISTS deal_invoices (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind            TEXT NOT NULL,
+        grouped         INTEGER NOT NULL DEFAULT 0,
+        deal_id         INTEGER REFERENCES deals(id),
+        closure_id      INTEGER REFERENCES revenue_closures(id),
+        brand_id        INTEGER NOT NULL REFERENCES brands(id),
+        client_id       INTEGER REFERENCES clients(id),
+        receiver        TEXT NOT NULL,
+        currency        TEXT NOT NULL,
+        streamer        TEXT NOT NULL,
+        brand           TEXT NOT NULL,
+        company_name    TEXT,
+        company_address TEXT,
+        tax_id          TEXT,
+        month           TEXT,
+        payment_type    TEXT NOT NULL,
+        payment_details TEXT NOT NULL,
+        amount          REAL NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'generated',
+        settled_by      INTEGER,
+        created_at      TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_deal_invoices_deal ON deal_invoices(deal_id);
+      CREATE INDEX IF NOT EXISTS idx_deal_invoices_closure ON deal_invoices(closure_id);
+
+      -- An amount moved to Accumulated Deals. client_id is always the deal's client. settled_by is
+      -- the grouped invoice that brought the group's balance to 0. Not unique per deal: a raised
+      -- Fix Fee may be accumulated again, and balances prevent double spending.
+      CREATE TABLE IF NOT EXISTS deal_accumulations (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind              TEXT NOT NULL,
+        deal_id           INTEGER NOT NULL REFERENCES deals(id),
+        closure_id        INTEGER REFERENCES revenue_closures(id),
+        brand_id          INTEGER NOT NULL,
+        client_id         INTEGER NOT NULL,
+        receiver          TEXT NOT NULL,
+        currency          TEXT NOT NULL,
+        streamer          TEXT NOT NULL,
+        amount            REAL NOT NULL,
+        source_created_at TEXT NOT NULL,
+        settled_by        INTEGER REFERENCES deal_invoices(id),
+        created_at        TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_deal_accumulations_deal ON deal_accumulations(deal_id);
+      CREATE INDEX IF NOT EXISTS idx_deal_accumulations_closure ON deal_accumulations(closure_id)
     `)
     addUserColumns(db)
     addDealColumns(db)

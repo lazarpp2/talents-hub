@@ -132,7 +132,7 @@ export default function GenerateInvoiceDialog({
     }
     setPending(true)
     try {
-      await request(path, {
+      const invoice = await request(path, {
         method: 'POST',
         body: {
           ...reference,
@@ -145,7 +145,7 @@ export default function GenerateInvoiceDialog({
       // The invoice exists, so the list behind is out of date even if the dialog was cancelled.
       onSaved()
       // The ref is empty once the dialog is cancelled, which must not move the user.
-      if (dialogRef.current) onCreated()
+      if (dialogRef.current) onCreated(invoice)
     } catch (err) {
       setError(err.message)
       setPending(false)

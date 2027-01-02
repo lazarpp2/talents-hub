@@ -1,0 +1,35 @@
+/* Only for the tables of the new Revenue and Fix Fees flow, on top of InvoicingTable.module.css.
+   The `table` in each selector makes it win over that file, whatever order the two are bundled in. */
+table.compact {
+  font-size: 13px;
+}
+
+table.compact th,
+table.compact td {
+  padding: 10px 6px;
+}
+
+table.compact th {
+  letter-spacing: normal;
+  white-space: normal;
+}
+
+table.compact span[title] {
+  max-width: 120px;
+}
+
+/* The actions stay on screen when the table is still wider than its scroll area. */
+table.compact th:last-child,
+table.compact td:last-child {
+  position: sticky;
+  right: 0;
+  background: var(--bg-card);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: center;
+}

@@ -22,7 +22,8 @@ function totalsByCurrency(rows, corrections) {
 }
 
 // Closes a month for the ticked deals in two steps. The parent mounts this only while it is open.
-export default function MonthClosureDialog({ onClose, onSaved }) {
+// basePath is the API of the section whose months are closed.
+export default function MonthClosureDialog({ onClose, onSaved, basePath = '/api/month-closures' }) {
   const dialogRef = useRef(null)
   // The last 12 completed months, or null until loaded.
   const [months, setMonths] = useState(null)
@@ -51,7 +52,7 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
     async function load() {
       let list
       try {
-        list = await request('/api/month-closures/months')
+        list = await request(`${basePath}/months`)
       } catch (err) {
         if (!ignore) setListError(err.message)
         return
@@ -64,7 +65,7 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
           const next = queue.shift()
           let result
           try {
-            result = { data: await request(`/api/month-closures/months/${next}`) }
+            result = { data: await request(`${basePath}/months/${next}`) }
           } catch (err) {
             result = { error: err.message }
           }
@@ -80,7 +81,7 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
     return () => {
       ignore = true
     }
-  }, [attempt])
+  }, [attempt, basePath])
 
   function startOver() {
     setMonths(null)
@@ -101,7 +102,7 @@ export default function MonthClosureDialog({ onClose, onSaved }) {
     setError('')
     setPending(true)
     try {
-      await request('/api/month-closures', {
+      await request(basePath, {
         method: 'POST',
         body: {
           month,

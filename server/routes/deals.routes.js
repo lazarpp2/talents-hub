@@ -8,8 +8,9 @@ import {
   deleteDeal,
   validateDeal,
 } from '../services/deals.service.js'
-import { dealHasInvoices, fixFeeInvoiced } from '../services/invoices.service.js'
+import { dealHasInvoices, fixFeeInvoiced, toCents } from '../services/invoices.service.js'
 import { dealHasClosures } from '../services/monthClosures.service.js'
+import { dealUsedInFlow, spentCents } from '../services/dealFlow.service.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
@@ -28,9 +29,14 @@ function findConflict(deal, value) {
   if (movesDeal && dealHasClosures(deal.id)) {
     return 'This deal has closed months, so its client and brand cannot be changed.'
   }
-  const invoiced = fixFeeInvoiced(deal.id)
-  if (Math.round((value.fix_fee ?? 0) * 100) < Math.round(invoiced * 100)) {
-    return `Fix Fee cannot be lower than the amount already invoiced (${invoiced.toLocaleString('en-US')}).`
+  if (movesDeal && dealUsedInFlow(deal.id)) {
+    return 'This deal is used in Revenue or Fix Fees, so its client and brand cannot be changed.'
+  }
+  // The old flow and the new one each spend the Fix Fee on their own, so the larger is the floor.
+  const spent = spentCents('fix_fee', deal.id)
+  const floor = Math.max(toCents(fixFeeInvoiced(deal.id)), spent.invoiced + spent.accumulated)
+  if (toCents(value.fix_fee ?? 0) < floor) {
+    return `Fix Fee cannot be lower than the amount already invoiced (${(floor / 100).toLocaleString('en-US')}).`
   }
   return null
 }
@@ -73,6 +79,9 @@ router.delete('/:id', (req, res) => {
   // as a 500.
   if (dealHasInvoices(id)) return conflict(res, 'This deal has invoices and cannot be deleted.')
   if (dealHasClosures(id)) return conflict(res, 'This deal has closed months and cannot be deleted.')
+  if (dealUsedInFlow(id)) {
+    return conflict(res, 'This deal is used in Revenue or Fix Fees and cannot be deleted.')
+  }
   if (!deleteDeal(id)) return notFound(res)
   return res.json({ data: { id }, error: null })
 })

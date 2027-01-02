@@ -144,7 +144,7 @@ export function getInvoice(id) {
 
 // The checks every source shares, stopping at the first problem. The payment details are read from
 // the database, never from the input.
-function buildInvoice(input, deal, { source, balance, month_closure_id, month }) {
+export function buildInvoice(input, deal, { source, balance, month_closure_id, month }) {
   const missing = missingBrandFields(deal)
   if (missing.length) return { error: `Add these to the brand first: ${missing.join(', ')}` }
 
