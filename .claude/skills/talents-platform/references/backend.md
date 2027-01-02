@@ -4,7 +4,7 @@
 
 - `server/index.js`: loads `.env`, seeds the admin, listens on `127.0.0.1`.
 - `server/app.js`: the Express app (tests import it without listening).
-- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `clients`, `deals`, `brands`, `invoices` and `our_invoices` columns.
+- `server/db/database.js`: `getDb()` opens SQLite (WAL) on first use, creates the schema and adds missing `users`, `clients`, `deals`, `brands`, `invoices`, `our_invoices` and `deal_invoices` columns.
 - `server/services/users.service.js`: user queries, seeding, setup code, password hashing.
 - `server/middleware/auth.js`: `requireAuth`, `requireAdmin` and `userFromToken`, which checks a token.
 - `server/routes/auth.routes.js`: the `/api/auth` routes, token signing and cookies.
@@ -32,6 +32,8 @@
 - `server/services/fixFees.service.js`: `listDealFixFees`, `accumulateFixFee` and `invoiceFixFee`.
 - `server/routes/fixFees.routes.js`: the `/api/fix-fees` routes, all behind `requireAuth`.
 - `server/routes/dealInvoices.routes.js`: the `/api/deal-invoices` routes (Payments), behind `requireAuth`.
+- `server/services/talents.service.js`: Talents $$$: `listClientBalances`, `listBrandBalances`, `toPublicTalentsInvoice`, `listTalentsInvoices`, `getTalentsInvoice`, `validateTalentsInvoice`, `createTalentsInvoice` and `moveTalentsInvoice`.
+- `server/routes/talents.routes.js`: the `/api/talents` routes, all behind `requireAuth`.
 - `server/services/revenue.service.js`: `listRevenueClosures`, `accumulateRevenue` and `invoiceRevenue`.
 - `server/routes/revenue.routes.js`: the `/api/revenue` routes, all behind `requireAuth`.
 - `server/services/ourInvoices.service.js`: `listRevenue`, `toPublicOurInvoice`, `getOurInvoice`, `validateOurInvoice`, `createOurInvoice`, `validateAccumulation`, `createAccumulation`, `listAccumulated`, `validateAccumulatedInvoice`, `createAccumulatedInvoice`, `listOurInvoices`, `validateClientInvoice`, `moveOurInvoice` and `invoiceHasOurInvoice`. It imports from `invoices.service.js`, which must never import it back.
@@ -58,6 +60,7 @@
 - `server/test/ourInvoices.test.js`: the Our Invoices routes, their validation, the 10% and full amounts, the snapshot, accumulating, client invoices, the list of all invoices, the `our_invoices` column migration and the AFF invoice delete guard.
 - `server/test/fixFees.test.js`: the Fix Fees and deal invoice routes, their balances, accumulating, grouped invoices, the deal guards and the separation from the old flow.
 - `server/test/revenue.test.js`: the Revenue routes, months open again beside the old flow, totals and 10%, balances, accumulating, grouped invoices and the deal guards, with a fake iGsuite.
+- `server/test/talents.test.js`: the Talents $$$ routes, the balances and the grouped split, Talents invoices and their moves, the deal invoice delete guard and the `deal_invoices` column migration.
 - `server/test/managers.test.js`: the managers routes, invite status and the `users` column migration.
 - `server/test/affPlatforms.test.js`: the Aff Platforms routes and their validation.
 - `server/test/paymentDetails.test.js`: the payment details routes and their validation.
@@ -532,6 +535,16 @@ index on `(deal_id, month)`. The Revenue section writes it; month rules are thos
 | `currency`, `streamer`, `brand`, `company_name`, `company_address`, `tax_id`, `month`, `payment_type`, `payment_details`, `amount` | Copied, as in `invoices` |
 | `status` | `generated`, `sent` or `received`, moved in Payments |
 | `settled_by` | On a grouped invoice, the id of the invoice that brought its group to 0 |
+| `talents_invoice_id` | The `talents_invoices` id that covers this invoice's 10%, else `NULL`. Indexed |
+| `created_at` | UTC |
+
+| `talents_invoices` column | Notes |
+|---|---|
+| `id` | `AUTOINCREMENT`. The number is `TR-` and the id padded to 5 digits |
+| `brand_id` | A `brands` id |
+| `streamer`, `brand`, `company_name`, `company_address`, `tax_id`, `payment_type`, `payment_details`, `currency` | Copied |
+| `client_revenue`, `amount` | `amount` is Talents' 10% |
+| `status` | `requested`, then `paid` |
 | `created_at` | UTC |
 
 | `deal_accumulations` column | Notes |
@@ -601,6 +614,9 @@ All need a session; a manager may use them. `POST` answers 201.
 month or group balance. If the invoice belongs to a settled group (`settled_by` set), every
 accumulation and invoice with that `settled_by` is reopened first; they then total together with
 anything accumulated since. Invoice numbers are not reused.
+An invoice with a `talents_invoice_id` is not deleted; 409, by that Talents invoice's status:
+`This invoice is part of Talents invoice TR-00001. Return that one to Balance first.` (`requested`) or
+`This invoice is part of Talents invoice TR-00001, which is paid, so it cannot be deleted.` (`paid`).
 
 The public deal invoice is `{ id, number, kind, grouped, status, receiver, payment_type, streamer,
 brand, month, amount, currency, created_at }`. `getDealInvoice` adds `company_name`,
@@ -611,6 +627,46 @@ Fee`, `Set who receives the payment on the deal first`, `Add a currency to <bran
 deal has no balance to accumulate`. Invoice: the first three, then 400 `The receiver does not match
 the deal`, then the `buildInvoice` checks of `invoices`. Grouped invoice: 400 `Choose a brand`, 404
 `Nothing is accumulated for this brand`, then the `buildInvoice` checks.
+
+### Talents $$$ routes
+
+The 10% Talents earns on the new flow's invoices. The old flow is ignored.
+
+- An amount counts once it is invoiced: every `deal_invoices` row, whatever its `status`, `kind` or
+  `receiver`. Uninvoiced Fix Fees and closed months do not count.
+- Talents' share is always 10% of the invoiced amount, also when Talents takes the whole revenue.
+- The available balance (lifetime minus requested minus paid) is the `deal_invoices` rows with a
+  `NULL` `talents_invoice_id`.
+- One Talents invoice covers a brand's whole available balance in one currency. No partial amounts.
+- A Talents invoice is `requested`, then `paid`, which is final. Return to Balance deletes a
+  requested one and frees the rows it covered; `balance` is never stored as a status.
+
+**Splitting a grouped invoice by client:** a grouped Talents invoice has no `client_id`. Its group is
+its `settled_by`, or while that is `NULL` its `kind`, `brand_id` and `currency`; the accumulations
+with `receiver` `talents` are grouped the same way. The group's invoices, by `id` and covered ones
+included, use up the group's accumulations, by `id`, each continuing where the one before stopped.
+Cents left without an accumulation go to the last accumulation's client. Rows covered by a Talents
+invoice are dropped only after the split.
+
+Client rows are each rounded to the cent, so their sum can differ from the brand rows by a cent or
+so.
+
+All need a session; a manager may use them. `POST` answers 201.
+
+| Route | Body | Gives |
+|---|---|---|
+| `GET /api/talents/balance/clients` | | The available balance per client, kind and currency, by streamer, kind and currency: `{ client_id, username, streamer, kind, currency, client_revenue, talents_share }`. Names are the current ones |
+| `GET /api/talents/balance/brands` | | Per brand and currency, by brand and currency: `{ brand_id, brand, currency, client_revenue, amount, missing_brand_fields }`. `amount` is the 10% |
+| `GET /api/talents/invoices` | | Newest first: `{ id, number, brand_id, brand, streamer, status, payment_type, client_revenue, amount, currency, created_at }` |
+| `GET /api/talents/invoices/:id` | | The same plus `company_name`, `company_address`, `tax_id` and `payment_details`, with `Cache-Control: no-store`; else 404 `Invoice not found` |
+| `POST /api/talents/invoices` | `{ brand_id, currency, amount, payment_type }` | The public Talents invoice. `amount` only confirms what the user saw |
+| `PUT /api/talents/invoices/:id/status` | `{ from, to }` | `requested` to `paid` or `balance`: `{ id }` |
+
+Errors, in order. `POST`: 400 `Choose a brand`, 404 `This brand has no available balance`, 409 `The
+available balance has changed. Refresh the page.`, 400 `This brand has no amount to invoice`, then
+400 `Add these to the brand first: ...`, `Choose Crypto or Bank`, `The Talents payment details are
+not filled in`. `PUT`: 400 `Choose where to move this invoice`, 404 `Invoice not found`, 409 `This
+invoice has already been moved. Refresh the page.`.
 
 ## iGsuite
 

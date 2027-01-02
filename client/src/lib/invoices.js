@@ -31,6 +31,7 @@ const STATUS_APIS = {
   PF: '/api/invoices',
   TH: '/api/our-invoices',
   IN: '/api/deal-invoices',
+  TR: '/api/talents/invoices',
 }
 
 // Invoices of different kinds can share an id, so the number says which route to use.

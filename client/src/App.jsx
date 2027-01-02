@@ -39,6 +39,11 @@ import RevenueMonthClosurePage from './pages/RevenueMonthClosurePage.jsx'
 import RevenuePage from './pages/RevenuePage.jsx'
 import RevenueSectionPage from './pages/RevenueSectionPage.jsx'
 import SetPasswordPage from './pages/SetPasswordPage.jsx'
+import TalentsBrandsPage from './pages/TalentsBrandsPage.jsx'
+import TalentsClientsPage from './pages/TalentsClientsPage.jsx'
+import TalentsInvoicePage from './pages/TalentsInvoicePage.jsx'
+import TalentsInvoicesPage from './pages/TalentsInvoicesPage.jsx'
+import TalentsSectionPage from './pages/TalentsSectionPage.jsx'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
@@ -67,6 +72,7 @@ export default function App() {
           <Route path="/app/our-invoices/invoices/:id" element={<ProtectedRoute><OurInvoicePage /></ProtectedRoute>} />
           <Route path="/app/our-invoices/fix-fee-invoices/:id" element={<ProtectedRoute><ProformaPage backTo="/app/our-invoices/invoices" /></ProtectedRoute>} />
           <Route path="/app/deal-invoices/:id" element={<ProtectedRoute><DealInvoicePage /></ProtectedRoute>} />
+          <Route path="/app/talents/invoices/:id" element={<ProtectedRoute><TalentsInvoicePage /></ProtectedRoute>} />
           <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<DashboardPage />} />
             <Route path="clients" element={<ClientsSectionPage />}>
@@ -137,6 +143,13 @@ export default function App() {
               <Route path="invoices" element={<PaymentsPage key="generated" status="generated" />} />
               <Route path="sent" element={<PaymentsPage key="sent" status="sent" />} />
               <Route path="received" element={<PaymentsPage key="received" status="received" />} />
+            </Route>
+            <Route path="talents" element={<TalentsSectionPage />}>
+              <Route index element={<Navigate to="balance-clients" replace />} />
+              <Route path="balance-clients" element={<TalentsClientsPage />} />
+              <Route path="balance-brands" element={<TalentsBrandsPage />} />
+              <Route path="requested" element={<TalentsInvoicesPage key="requested" status="requested" />} />
+              <Route path="paid" element={<TalentsInvoicesPage key="paid" status="paid" />} />
             </Route>
             <Route path="configurations" element={<AdminRoute><ConfigurationsPage /></AdminRoute>}>
               <Route index element={<Navigate to="managers" replace />} />

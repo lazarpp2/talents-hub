@@ -434,3 +434,32 @@ test('deleting an invoice of a settled group reopens the group, joined with what
   assert.equal((await remove(rest.id)).status, 200)
   assert.deepEqual((await get(ACCUMULATED)).map(row => row.balance), [600])
 })
+
+test('a deal invoice covered by a Talents invoice cannot be deleted', async () => {
+  const invoice = await post(INVOICE, talentsInvoice(addDeal(), 100))
+  const { lastInsertRowid } = getDb()
+    .prepare(
+      `INSERT INTO talents_invoices (
+         brand_id, streamer, brand, company_name, company_address, tax_id, payment_type,
+         payment_details, client_revenue, amount, currency
+       ) VALUES (?, 'Tyler', 'Acme', 'Acme Ltd', '1 Main Street', 'TAX-1', 'bank', '{}', 100, 10, 'USD')`,
+    )
+    .run(acme)
+  const cover = getDb().prepare('UPDATE deal_invoices SET talents_invoice_id = ? WHERE id = ?')
+  cover.run(lastInsertRowid, invoice.id)
+  const number = `TR-${String(lastInsertRowid).padStart(5, '0')}`
+  const refused = async error => {
+    const res = await remove(invoice.id)
+    assert.deepEqual([res.status, res.body], [409, { data: null, error }])
+  }
+
+  await refused(`This invoice is part of Talents invoice ${number}. Return that one to Balance first.`)
+  getDb().prepare("UPDATE talents_invoices SET status = 'paid' WHERE id = ?").run(lastInsertRowid)
+  await refused(
+    `This invoice is part of Talents invoice ${number}, which is paid, so it cannot be deleted.`,
+  )
+
+  cover.run(null, invoice.id)
+  assert.equal((await remove(invoice.id)).status, 200)
+  getDb().prepare('DELETE FROM talents_invoices WHERE id = ?').run(lastInsertRowid)
+})

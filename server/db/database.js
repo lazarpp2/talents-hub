@@ -86,6 +86,18 @@ function addOurInvoiceColumns(database) {
   }
 }
 
+function addDealInvoiceColumns(database) {
+  const existing = new Set(database.pragma('table_info(deal_invoices)').map(column => column.name))
+  if (!existing.has('talents_invoice_id')) {
+    database.exec(
+      'ALTER TABLE deal_invoices ADD COLUMN talents_invoice_id INTEGER REFERENCES talents_invoices(id)',
+    )
+  }
+  database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_deal_invoices_talents ON deal_invoices(talents_invoice_id)',
+  )
+}
+
 export function getDb() {
   if (!db) {
     // Read here, not at module load, so tests can set DB_PATH first.
@@ -354,7 +366,26 @@ export function getDb() {
         created_at        TEXT DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS idx_deal_accumulations_deal ON deal_accumulations(deal_id);
-      CREATE INDEX IF NOT EXISTS idx_deal_accumulations_closure ON deal_accumulations(closure_id)
+      CREATE INDEX IF NOT EXISTS idx_deal_accumulations_closure ON deal_accumulations(closure_id);
+
+      -- An invoice of Talents' 10% to a brand, everything it shows copied here. The deal invoices it
+      -- covers point at it with talents_invoice_id.
+      CREATE TABLE IF NOT EXISTS talents_invoices (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        brand_id        INTEGER NOT NULL REFERENCES brands(id),
+        streamer        TEXT NOT NULL,
+        brand           TEXT NOT NULL,
+        company_name    TEXT NOT NULL,
+        company_address TEXT NOT NULL,
+        tax_id          TEXT NOT NULL,
+        payment_type    TEXT NOT NULL,
+        payment_details TEXT NOT NULL,
+        client_revenue  REAL NOT NULL,
+        amount          REAL NOT NULL,
+        currency        TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'requested',
+        created_at      TEXT DEFAULT (datetime('now'))
+      );
     `)
     addUserColumns(db)
     addDealColumns(db)
@@ -363,6 +394,7 @@ export function getDb() {
     addOurInvoiceColumns(db)
     addClientColumns(db)
     addMonthClosureColumns(db)
+    addDealInvoiceColumns(db)
   }
   return db
 }

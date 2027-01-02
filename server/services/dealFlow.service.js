@@ -89,6 +89,18 @@ export function deleteDealInvoice(id) {
   if (row.status === 'received') {
     return { error: 'A received invoice cannot be deleted. Return it to Sent first.', status: 409 }
   }
+  if (row.talents_invoice_id !== null) {
+    const { status } = db
+      .prepare('SELECT status FROM talents_invoices WHERE id = ?')
+      .get(row.talents_invoice_id)
+    const number = `TR-${String(row.talents_invoice_id).padStart(5, '0')}`
+    const part = `This invoice is part of Talents invoice ${number}`
+    const error =
+      status === 'paid'
+        ? `${part}, which is paid, so it cannot be deleted.`
+        : `${part}. Return that one to Balance first.`
+    return { error, status: 409 }
+  }
   db.transaction(() => {
     if (row.settled_by !== null) {
       for (const table of ['deal_accumulations', 'deal_invoices']) {

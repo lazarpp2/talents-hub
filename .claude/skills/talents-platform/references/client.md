@@ -47,6 +47,11 @@ Source is in `client/src/`. `main.jsx` imports `index.css` and renders `App.jsx`
 | `/app/deal-invoices/:id` | `DealInvoicePage.jsx` | One printable proforma of the new flow, without the sidebar |
 | `/app/payments` | `PaymentsSectionPage.jsx` | Payments tabs, for admins and managers. Redirects to `invoices` |
 | `/app/payments/invoices`, `/sent`, `/received` | `PaymentsPage.jsx` | New-flow invoices by status |
+| `/app/talents` | `TalentsSectionPage.jsx` | Talents $$$ tabs, for admins and managers. Redirects to `balance-clients` |
+| `/app/talents/balance-clients` | `TalentsClientsPage.jsx` | Talents' available 10% per client, type and currency |
+| `/app/talents/balance-brands` | `TalentsBrandsPage.jsx` | Talents' available 10% per brand and currency, with "Generate Invoice" |
+| `/app/talents/requested`, `/paid` | `TalentsInvoicesPage.jsx` | Talents' 10% invoices by status |
+| `/app/talents/invoices/:id` | `TalentsInvoicePage.jsx` | One printable Talents $$$ invoice, without the sidebar |
 | `/app/configurations` | `ConfigurationsPage.jsx` | Admins only. Redirects to `managers` |
 | `/app/configurations/managers` | `ManagersPage.jsx` | Managers table with invite links and delete |
 | `/app/configurations/aff-systems` | `AffSystemsPage.jsx` | Aff Platforms table with an add pop-up |
@@ -284,7 +289,7 @@ the row.
 | `components/ForInvoiceTable.jsx` | `{ rows, onGenerate }`: streamer, brand, closed month, amount and balance (negatives in red) and "Generate Invoice +", which calls `onGenerate(row)` and is disabled when the balance is 0 or less ("Nothing to invoice" when the amount is 0 or less, otherwise "Fully invoiced"). Fully invoiced rows stay listed |
 | `components/MonthClosureDialog.jsx` | `{ onClose, onSaved, basePath }`: see below. `basePath` (default `/api/month-closures`) is the prefix of its three requests. Mounted only while open |
 | `components/InvoicesTable.jsx` | `{ invoices, onDelete, onSend }`: streamer, brand (a dash when `null`), receiver, invoice date, payment type, an eye link to the proforma (same tab), a "Sent" button that calls `onSend(invoice)`, and a "Delete" button that calls `onDelete(invoice)` |
-| `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026`. `REVENUE_TYPES`: the label for each invoice `source` in Our Invoices. `loadInvoices(ours, status)`: the invoices of one section with that status; `ours` false is `GET /api/invoices` without `section` `'our'`, true is `GET /api/our-invoices` plus the `'our'` ones, newest first. `statusPath(invoice)`: its status route, chosen by the `PF-`, `TH-` or `IN-` prefix of `number` |
+| `lib/invoices.js` | `formatMoney(value, currency)`: 2 decimals, then the currency unless it is `null`. `formatDate(value)`: the local day of a UTC `YYYY-MM-DD HH:MM:SS`, as `27 Dec 2026`. `REVENUE_TYPES`: the label for each invoice `source` in Our Invoices. `loadInvoices(ours, status)`: the invoices of one section with that status; `ours` false is `GET /api/invoices` without `section` `'our'`, true is `GET /api/our-invoices` plus the `'our'` ones, newest first. `statusPath(invoice)`: its status route, chosen by the `PF-`, `TH-`, `IN-` or `TR-` prefix of `number` |
 | `components/MoveInvoiceDialog.jsx` | `{ invoice, to, title, confirmLabel, children, onClose, onMoved }`: confirms a status change. Sends `PUT statusPath(invoice)` with `{ from: invoice.status, to }`, then calls `onMoved()` with no arguments; an error, such as a 409 when already moved, shows in the dialog. Cancel is focused first. Uses `ConfirmDeleteDialog.module.css`. Mounted only while open |
 | `components/InvoiceStatusTable.jsx` | `{ invoices, ours, backTo, backLabel, onReceive, onEdit }`: the Sent and Received table of both sections: Brand / Client, Type ("Talents" for `client_fee`, otherwise "Brand"), Payment Option, For Month, Revenue Type, the invoice number with an eye link (passing `{ backTo, backLabel }` as link state), "Received" (only with `onReceive`) and "Edit". Rows are keyed by `number` |
 | `pages/InvoiceStatusPage.jsx` | `{ ours, status }`, `status` `sent` or `received`: both sections' Sent and Received tabs, see below |
@@ -516,6 +521,31 @@ shows invoice number with an eye link, date, brand, client, type (with "Accumula
 for month, receiver, payment option and amount, and no "Talents $". A button shows only when its
 handler is passed: Invoices has "Sent" and "Delete"; Sent has "Received", "Edit" (back to Invoices)
 and "Delete"; Received has "Edit" (back to Sent).
+
+## Talents $$$ section
+
+Reports the 10% Talents earns on the new flow's invoices. Its sidebar link "Talents $$$" follows
+"Payments". `TalentsSectionPage` has the title and a tab bar (`<nav aria-label="Talents $$$">`:
+"Balance (Clients)", "Balance (Brand)", "Requested" and "Paid"). An amount counts once it is invoiced. The balances are
+what is still available, lifetime minus requested minus paid, as the server works it out. Currencies
+are never added together: each has its own row.
+
+`TalentsClientsPage` loads `GET /api/talents/balance/clients` on mount and `TalentsBrandsPage` loads
+`GET /api/talents/balance/brands`, each with a count and "Try again". `TalentsBrandsPage` opens
+`GenerateOurInvoiceDialog` (type "Talents 10%") with `/api/talents/invoices` and
+`{ brand_id, currency, amount }`, reloads on `onSaved` and says the invoice is now in Requested, with a link.
+
+`TalentsInvoicesPage` (`{ status }`, `requested` or `paid`, each route with its own `key`) loads
+`GET /api/talents/invoices` and keeps its status, with a count and "Try again". On Requested, "Paid"
+and "Return to Balance" confirm with `MoveInvoiceDialog` (to `paid` or `balance`) and remove the row;
+returning deletes the invoice. Paid is final, so that tab has no actions.
+
+| File | What it does |
+|---|---|
+| `components/TalentsClientsTable.jsx` | `{ rows }`: streamer with username, type ("Fix Fee" or "Revenue") and "Talents $" |
+| `components/TalentsBrandsTable.jsx` | `{ rows, onGenerate }`: brand, "Client TTL Revenue", "Talents $" and "Generate Invoice", disabled when the amount is 0 |
+| `components/TalentsInvoicesTable.jsx` | `{ invoices, backTo, backLabel, onPaid, onReturn }`: brand with an eye link to the invoice (passing `{ backTo, backLabel }` as link state), "Date of Request", "Talents $", "Paid" and "Return to Balance". A button shows only when its handler is passed, and without handlers there is no actions column |
+| `pages/TalentsInvoicePage.jsx` | `ProformaPage` with `apiPath` `/api/talents/invoices`. The line reads "Agency fee, 10% of Fix Fees and Revenue". The link state sets the back link; without it, Requested |
 
 ## Managers page
 

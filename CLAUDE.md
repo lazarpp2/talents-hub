@@ -16,6 +16,8 @@ Systems, where Aff Platforms are added, and Payment Details, the business's own 
 details). The Revenue (month closure and accumulated deals) and Fix Fees (new and accumulated deals)
 sections are a new flow built beside AFF Invoicing and Our Invoices, which will be retired later.
 A Payments section tracks the new flow's invoices as generated, sent or received.
+A Talents $$$ section reports Talents' 10% of the new flow's invoices: the available balance per
+client and per brand, an invoice per brand, and Requested and Paid tabs.
 The wider product is not defined yet.
 
 ## Start here

@@ -203,7 +203,7 @@ function findOpenRow(body) {
 }
 
 // The last checks before an invoice: the brand's company fields, then Talents' own payment method.
-function checkInvoiceDetails(brandFields, payment_type) {
+export function checkInvoiceDetails(brandFields, payment_type) {
   const missing = missingBrandFields(brandFields)
   if (missing.length) {
     return { error: `Add these to the brand first: ${missing.join(', ')}`, status: 400 }
